@@ -1591,6 +1591,11 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 SidebarContent.Children.Add(SidebarKeyValue(
                     Loc.Get("PlanEditor.TrainingRate"), $"{rate:N0} SP/h", null));
             }
+            long requiredSp = character != null
+                ? character.GetSPToTrain(item.Entry)
+                : item.Skill.GetPointsRequiredForLevelOnly((int)item.Level);
+            SidebarContent.Children.Add(SidebarKeyValue(
+                Loc.Get("PlanEditor.SPToTrain"), requiredSp.ToString("N0"), null));
 
             // Unlocks: the doors this level opens.
             var dependents = StaticSkills.GetDependentSkills(item.Skill);
