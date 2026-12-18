@@ -87,12 +87,14 @@ namespace EveLens.Avalonia
             => AppBuilder.Configure<App>()
                 .UsePlatformDetect()
                 .With(new X11PlatformOptions { WmClass = "EveLens" })
+                .UseWaylandWithFallback()
                 .LogToTrace();
 
         private static void ShowAlreadyRunningDialog()
         {
             AppBuilder.Configure<AlreadyRunningApp>()
                 .UsePlatformDetect()
+                .UseWaylandWithFallback()
                 .StartWithClassicDesktopLifetime(Array.Empty<string>());
         }
     }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- EveLens now runs with the native Wayland backend on Linux when a Wayland compositor is available (Avalonia 12.1 Wayland support), instead of always going through XWayland. Systems without a usable Wayland compositor keep using the X11 backend.
+
 ## [1.5.5] - 2026-11-26
 ### Changed
 

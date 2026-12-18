@@ -107,6 +107,7 @@ namespace EveLens.Tests.Architecture
             "Avalonia.Controls.DataGrid",
             "Avalonia.Desktop",
             "Avalonia.Themes.Fluent",
+            "Avalonia.Wayland",
             "CommunityToolkit.Mvvm",
             "DesktopNotifications",
             "DesktopNotifications.Windows",
