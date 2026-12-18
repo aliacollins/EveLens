@@ -929,6 +929,7 @@ PlanEditor.SelectedSkill = Selected skill
 PlanEditor.InThisPlan = In this plan
 PlanEditor.Completes = Completes
 PlanEditor.TrainingRate = Training rate
+PlanEditor.SPToTrain = SP to train
 PlanEditor.Unlocks = Unlocks
 PlanEditor.RemoveFromPlan = Remove from plan
 PlanEditor.RemapBudgetLine = {0} remap points in plan · {1} remaining to spend
