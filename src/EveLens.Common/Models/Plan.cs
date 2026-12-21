@@ -258,8 +258,9 @@ namespace EveLens.Common.Models
         #region Insertion and removal
 
         /// <summary>
-        /// Set the planned level to the given one, lowering it if it's higher than the targetted one.
-        /// When the skill is not planned already, the prerequisites are automatically added.
+        /// Raises the planned level to the given one when it is higher. Never lowers an
+        /// existing plan; use the removal operations for that. Prerequisites are added
+        /// automatically when the skill is not planned already.
         /// </summary>
         /// <param name="skill">The skill we want to plan</param>
         /// <param name="level">The level we want to train to</param>
@@ -272,9 +273,9 @@ namespace EveLens.Common.Models
         }
 
         /// <summary>
-        /// Set the planned level to the given one, lowering it if it's higher than the targetted one.
-        /// When the skill is not planned already, the prerequisites are automatically added.
-        /// Note this method won't remove entries other entries depend of.
+        /// Raises the planned level to the given one when it is higher. Never lowers an
+        /// existing plan; use the removal operations for that. Prerequisites are added
+        /// automatically when the skill is not planned already.
         /// </summary>
         /// <param name="skill">The skill we want to plan</param>
         /// <param name="level">The level we want to train to</param>
@@ -283,38 +284,20 @@ namespace EveLens.Common.Models
         public void PlanTo(StaticSkill skill, long level, int priority, string noteForNewEntries)
         {
             int plannedLevel = GetPlannedLevel(skill);
-            if (level == plannedLevel)
+            if (level <= plannedLevel)
                 return;
 
             using (SuspendingEvents())
             {
-                // We may either have to add or remove entries. First, we assume we have to add ones
-                if (level > plannedLevel)
+                // Add all intermediate levels (e.g. planning to 5 from 1 adds 2, 3, 4, 5)
+                List<StaticSkillLevel> skillsToAdd = new List<StaticSkillLevel>();
+                for (int i = plannedLevel + 1; i <= level; i++)
                 {
-                    // Add all intermediate levels (e.g. planning to 5 from 1 adds 2, 3, 4, 5)
-                    List<StaticSkillLevel> skillsToAdd = new List<StaticSkillLevel>();
-                    for (int i = plannedLevel + 1; i <= level; i++)
-                    {
-                        skillsToAdd.Add(new StaticSkillLevel(skill, i));
-                    }
-
-                    IPlanOperation operation = TryAddSet(skillsToAdd, noteForNewEntries);
-                    operation.PerformAddition(priority);
+                    skillsToAdd.Add(new StaticSkillLevel(skill, i));
                 }
-                else
-                {
-                    level = Math.Max(level, GetMinimumLevel(skill));
 
-                    // If we reach this point, then we have to remove entries
-                    for (int i = 5; i > level; i--)
-                    {
-                        PlanEntry entry = GetEntry(skill, i);
-                        if (entry == null)
-                            continue;
-
-                        RemoveCore(Items.IndexOf(entry));
-                    }
-                }
+                IPlanOperation operation = TryAddSet(skillsToAdd, noteForNewEntries);
+                operation.PerformAddition(priority);
             }
         }
 

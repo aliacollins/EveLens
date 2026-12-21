@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Importing skills no longer removes higher planned levels: "Plan to" only adds, so overlapping or repeated clipboard/file imports keep the plan stable instead of dropping entries and orphaning skills that depend on them.
+
 ## [1.5.5] - 2026-11-26
 ### Changed
 
