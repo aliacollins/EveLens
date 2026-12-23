@@ -199,7 +199,7 @@ namespace EveLens.Common.Constants {
                 return ResourceManager.GetString("ESIAssetList", resourceCulture);
             }
         }
-        
+
         /// <summary>
         ///   Looks up a localized string similar to /v1/characters/{0:D}/attributes/.
         /// </summary>

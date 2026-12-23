@@ -246,33 +246,38 @@ namespace EveLens.Tests.Services
             _factory.ManagedCount.Should().Be(100);
         }
 
+        // Blocking all pool workers at a barrier can prevent later participants
+        // from ever starting. Keep the simultaneous start and every participant.
+        private static Task RunAtBarrier(Barrier barrier, Action action)
+            => Task.Factory.StartNew(() =>
+            {
+                if (!barrier.SignalAndWait(TimeSpan.FromSeconds(30)))
+                    throw new TimeoutException("Not all character factory workers reached the barrier.");
+                action();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
         [Fact]
-        public void ConcurrentCreateNew_MaintainsCorrectCount()
+        public async Task ConcurrentCreateNew_MaintainsCorrectCount()
         {
             // Arrange
             const int threadCount = 50;
-            var barrier = new Barrier(threadCount);
+            using var barrier = new Barrier(threadCount);
             var tasks = new List<Task>();
 
             // Act - create characters concurrently from multiple threads
             for (int i = 0; i < threadCount; i++)
             {
-                int index = i;
-                tasks.Add(Task.Run(() =>
-                {
-                    var identity = CreateMockIdentity(characterId: 20000 + index, name: $"Concurrent {index}");
-                    barrier.SignalAndWait();
-                    _factory.CreateNew(identity);
-                }));
+                var identity = CreateMockIdentity(characterId: 20000 + i, name: $"Concurrent {i}");
+                tasks.Add(RunAtBarrier(barrier, () => _factory.CreateNew(identity)));
             }
-            Task.WaitAll(tasks.ToArray());
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromMinutes(1));
 
             // Assert
             _factory.ManagedCount.Should().Be(threadCount);
         }
 
         [Fact]
-        public void ConcurrentCreateAndDispose_MaintainsConsistency()
+        public async Task ConcurrentCreateAndDispose_MaintainsConsistency()
         {
             // Arrange - pre-create some characters
             var identities = new ICharacterIdentity[20];
@@ -284,31 +289,22 @@ namespace EveLens.Tests.Services
             _factory.ManagedCount.Should().Be(20);
 
             // Act - concurrently dispose the first 10 and create 10 new ones
-            var barrier = new Barrier(20);
+            using var barrier = new Barrier(20);
             var tasks = new List<Task>();
 
             for (int i = 0; i < 10; i++)
             {
-                int index = i;
-                tasks.Add(Task.Run(() =>
-                {
-                    barrier.SignalAndWait();
-                    _factory.DisposeCharacter(identities[index]);
-                }));
+                var identity = identities[i];
+                tasks.Add(RunAtBarrier(barrier, () => _factory.DisposeCharacter(identity)));
             }
 
             for (int i = 0; i < 10; i++)
             {
-                int index = i;
-                tasks.Add(Task.Run(() =>
-                {
-                    var identity = CreateMockIdentity(characterId: 40000 + index, name: $"New Stress {index}");
-                    barrier.SignalAndWait();
-                    _factory.CreateNew(identity);
-                }));
+                var identity = CreateMockIdentity(characterId: 40000 + i, name: $"New Stress {i}");
+                tasks.Add(RunAtBarrier(barrier, () => _factory.CreateNew(identity)));
             }
 
-            Task.WaitAll(tasks.ToArray());
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromMinutes(1));
 
             // Assert - 20 original - 10 disposed + 10 new = 20
             _factory.ManagedCount.Should().Be(20);

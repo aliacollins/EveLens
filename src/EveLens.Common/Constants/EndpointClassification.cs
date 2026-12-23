@@ -37,6 +37,15 @@ namespace EveLens.Common.Constants
         public static bool IsCore(ESIAPICharacterMethods method) => CoreEndpoints.Contains(method);
 
         /// <summary>
+        /// Central fetch gate for the ESI scheduler: core endpoints always fetch;
+        /// everything else requires the user to have enabled it (by opening its
+        /// character-monitor tab).
+        /// </summary>
+        public static bool IsFetchAllowed(ESIAPICharacterMethods method, ICollection<string> enabledEndpoints) =>
+            CoreEndpoints.Contains(method) ||
+            enabledEndpoints.Contains(method.ToString());
+
+        /// <summary>
         /// Maps Avalonia tab names to their corresponding ESI endpoint methods.
         /// </summary>
         public static readonly Dictionary<string, ESIAPICharacterMethods> TabToEndpoint = new()

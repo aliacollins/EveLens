@@ -4,16 +4,13 @@
 
 .DESCRIPTION
     This script handles all branch promotions with automatic versioning,
-    README updates, changelog management, and release creation.
+    README updates and changelog management. Publishing is a separate command.
 
 .PARAMETER Channel
     Target channel: alpha, beta, or stable
 
 .PARAMETER Message
     Summary of changes (required for alpha/beta, optional for stable)
-
-.PARAMETER SkipBuild
-    Skip build verification
 
 .PARAMETER DryRun
     Show what would happen without making changes
@@ -32,19 +29,27 @@ param(
     [Parameter(Mandatory=$false)]
     [string]$Message,
 
-    [switch]$SkipBuild,
+    # Explicit version override. The computed next-version depends on reading the
+    # target branch's SharedAssemblyInfo, and a failed/stale read has twice stamped
+    # a colliding version (2026-06-03, 2026-08-26). When the right answer is known,
+    # say it outright: promote.ps1 beta -Version 1.5.0-beta.3
+    [Parameter(Mandatory=$false)]
+    [string]$Version,
+
     [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptDir
+$Channel = $Channel.ToLowerInvariant()
+git -C $RepoRoot diff --quiet HEAD -- scripts
+if ($LASTEXITCODE -ne 0) { throw 'Commit the promotion scripts before using them.' }
+. (Join-Path $PSScriptRoot 'release-checks.ps1')
 
 # Colors for output
 function Write-Step { param($msg) Write-Host "`n>> $msg" -ForegroundColor Cyan }
 function Write-Success { param($msg) Write-Host "   OK: $msg" -ForegroundColor Green }
-function Write-Warning { param($msg) Write-Host "   WARN: $msg" -ForegroundColor Yellow }
-function Write-Error { param($msg) Write-Host "   ERROR: $msg" -ForegroundColor Red }
 function Write-Info { param($msg) Write-Host "   $msg" -ForegroundColor Gray }
 
 # ============================================================================
@@ -53,7 +58,7 @@ function Write-Info { param($msg) Write-Host "   $msg" -ForegroundColor Gray }
 
 function Get-CurrentVersion {
     $sharedAssemblyInfo = Join-Path $RepoRoot "SharedAssemblyInfo.cs"
-    $content = Get-Content $sharedAssemblyInfo -Raw
+    $content = Get-Content -LiteralPath $sharedAssemblyInfo -Encoding UTF8 -Raw
 
     if ($content -match 'AssemblyInformationalVersion\("([^"]+)"\)') {
         return $matches[1]
@@ -77,26 +82,12 @@ function Parse-Version {
     throw "Invalid version format: $Version"
 }
 
-function Get-BranchVersion {
-    param([string]$Branch)
-
-    # Fetch first to ensure remote refs are up to date
-    git fetch origin "refs/heads/${Branch}:refs/remotes/origin/${Branch}" 2>$null
-
-    # Try remote ref first (authoritative, avoids stale local refs and
-    # ambiguous refname issues when tags share the branch name)
-    foreach ($ref in @("refs/remotes/origin/${Branch}", "refs/heads/${Branch}")) {
-        try {
-            $content = git show "${ref}:SharedAssemblyInfo.cs" 2>$null
-            # git show returns an array of lines in PowerShell — join before matching
-            # so -match populates $matches capture groups instead of filtering the array
-            $joined = ($content -join "`n")
-            if ($joined -match 'AssemblyInformationalVersion\("([^"]+)"\)') {
-                return $matches[1]
-            }
-        } catch { }
+function Get-BranchVersion([string]$Branch) {
+    $lines = Invoke-CheckedGit show "refs/remotes/origin/${Branch}:SharedAssemblyInfo.cs"
+    if (($lines -join "`n") -notmatch 'AssemblyInformationalVersion\("([^"]+)"\)') {
+        throw "Could not read the current version of $Branch."
     }
-    return $null
+    return $Matches[1]
 }
 
 function Get-NextVersion {
@@ -112,29 +103,18 @@ function Get-NextVersion {
     $targetVersion = Get-BranchVersion $targetBranch
     $targetBuild = 0
 
-    # A null read means the fetch or show failed (stale lock file, network, etc.).
-    # NEVER proceed on a guess — a silently-assumed build counter stamps a version
-    # that collides with an existing release (bit us 2026-06-03 and 2026-08-19).
-    if (-not $targetVersion) {
-        throw ("Could not read SharedAssemblyInfo.cs from '$targetBranch'. " +
-            "Check 'git fetch' health (stale .git/refs/**/*.lock?) and retry.")
-    }
-
     if ($targetVersion) {
-        try {
-            $tv = Parse-Version $targetVersion
-            # Only inherit the target branch's build counter when it belongs to the
-            # SAME version line. A new major/minor/patch starts its own count at 1 —
-            # otherwise the first 1.5.0 alpha after 1.4.0-alpha.6 would be alpha.7.
-            if ($tv.Channel -eq $TargetChannel -and
-                $tv.Major -eq $v.Major -and
-                $tv.Minor -eq $v.Minor -and
-                $tv.Patch -eq $v.Patch) {
-                $targetBuild = $tv.Build
-            }
-        } catch { }
+        $tv = Parse-Version $targetVersion
+        # Only inherit the target branch's build counter when it belongs to the
+        # SAME version line. A new major/minor/patch starts its own count at 1 —
+        # otherwise the first 1.5.0 alpha after 1.4.0-alpha.6 would be alpha.7.
+        if ($tv.Channel -eq $TargetChannel -and
+            $tv.Major -eq $v.Major -and
+            $tv.Minor -eq $v.Minor -and
+            $tv.Patch -eq $v.Patch) {
+            $targetBuild = $tv.Build
+        }
     }
-
 
     switch ($TargetChannel) {
         "alpha" {
@@ -181,13 +161,13 @@ function Update-SharedAssemblyInfo {
     $file = Join-Path $RepoRoot "SharedAssemblyInfo.cs"
     $assemblyVersion = Get-AssemblyVersion $Version $Channel
 
-    $content = Get-Content $file -Raw
+    $content = Get-Content -LiteralPath $file -Encoding UTF8 -Raw
     $content = $content -replace 'AssemblyVersion\("[^"]+"\)', "AssemblyVersion(`"$assemblyVersion`")"
     $content = $content -replace 'AssemblyFileVersion\("[^"]+"\)', "AssemblyFileVersion(`"$assemblyVersion`")"
     $content = $content -replace 'AssemblyInformationalVersion\("[^"]+"\)', "AssemblyInformationalVersion(`"$Version`")"
 
     if (-not $DryRun) {
-        Set-Content $file $content -NoNewline
+        [IO.File]::WriteAllText($file, $content, [Text.UTF8Encoding]::new($false))
     }
     Write-Success "SharedAssemblyInfo.cs -> $Version ($assemblyVersion)"
 }
@@ -220,7 +200,7 @@ All notable changes to EveLens will be documented in this file.
 
 "@
     } else {
-        $content = Get-Content $file -Raw
+        $content = Get-Content -LiteralPath $file -Encoding UTF8 -Raw
 
         if ($Channel -eq "stable") {
             # Move Unreleased to versioned section
@@ -242,7 +222,7 @@ All notable changes to EveLens will be documented in this file.
     }
 
     if (-not $DryRun) {
-        Set-Content $file $content -NoNewline
+        [IO.File]::WriteAllText($file, $content, [Text.UTF8Encoding]::new($false))
     }
     Write-Success "CHANGELOG.md updated"
 }
@@ -275,7 +255,7 @@ function Update-PatchXml {
 
     if (Test-Path $file) {
         # Load existing XML and prepend the new release, keeping up to $maxReleases
-        [xml]$xml = Get-Content $file -Raw
+        [xml]$xml = Get-Content -LiteralPath $file -Encoding UTF8 -Raw
         $releases = $xml.SelectSingleNode("//releases")
 
         $newRelease = $xml.CreateElement("release")
@@ -340,7 +320,7 @@ $Message]]></message>
 "@
 
         if (-not $DryRun) {
-            Set-Content $file $content
+            [IO.File]::WriteAllText($file, $content, [Text.UTF8Encoding]::new($false))
         }
     }
     Write-Success "$fileName updated"
@@ -358,7 +338,7 @@ function Update-ReadmeVersion {
     )
 
     $file = Join-Path $RepoRoot "README.md"
-    $content = Get-Content $file -Raw
+    $content = Get-Content -LiteralPath $file -Encoding UTF8 -Raw
 
     # Update version badge
     $badgeColor = switch ($Channel) {
@@ -410,524 +390,114 @@ function Update-ReadmeVersion {
     $content = $content -replace "\| $activeChannel \| ([^|]+?)\s*\|", $replacement
 
     if (-not $DryRun) {
-        Set-Content $file $content -NoNewline
+        [IO.File]::WriteAllText($file, $content, [Text.UTF8Encoding]::new($false))
     }
     Write-Success "README.md version updated"
 }
 
 # ============================================================================
-# BUILD VERIFICATION
-# ============================================================================
-
-function Test-Build {
-    Write-Step "Verifying build..."
-
-    $result = & dotnet build (Join-Path $RepoRoot "EveLens.sln") -c Debug --nologo -v q 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Build failed!"
-        Write-Host $result
-        return $false
-    }
-    Write-Success "Build succeeded"
-    return $true
-}
-
-# ============================================================================
-# GIT OPERATIONS
-# ============================================================================
-
-function Get-CurrentBranch {
-    # Use branch --show-current to avoid ambiguity when branch and tag share a name
-    # (git rev-parse --abbrev-ref returns "heads/alpha" when both branch and tag "alpha" exist)
-    return (git branch --show-current).Trim()
-}
-
-function Test-CleanWorkingTree {
-    $status = git status --porcelain
-    return [string]::IsNullOrWhiteSpace($status)
-}
-
-function Get-UncommittedChanges {
-    return git status --porcelain
-}
-
-function Invoke-GitCommit {
-    param([string]$Message)
-
-    if (-not $DryRun) {
-        git add -A
-        if ($LASTEXITCODE -ne 0) { throw "git add failed (exit code $LASTEXITCODE)" }
-        git commit -m $Message
-        if ($LASTEXITCODE -ne 0) { throw "git commit failed (exit code $LASTEXITCODE)" }
-    }
-    Write-Success "Committed: $Message"
-}
-
-function Invoke-GitPush {
-    param([string]$Branch)
-
-    if (-not $DryRun) {
-        # Use --no-verify to bypass our own pre-push hook (we're the official promote script)
-        # Use explicit refs/heads/ to avoid ambiguity with tags of the same name (alpha, beta)
-        git push --no-verify origin "refs/heads/${Branch}:refs/heads/${Branch}"
-        if ($LASTEXITCODE -ne 0) { throw "git push to $Branch failed (exit code $LASTEXITCODE)" }
-    }
-    Write-Success "Pushed to origin/$Branch"
-}
-
-function Invoke-PullRequestMerge {
-    param(
-        [string]$PromoteBranch,
-        [string]$TargetBranch,
-        [string]$Title,
-        [string]$Body
-    )
-
-    if (-not $DryRun) {
-        # Push the promote branch
-        git push --no-verify origin "refs/heads/${PromoteBranch}:refs/heads/${PromoteBranch}"
-        if ($LASTEXITCODE -ne 0) { throw "git push promote branch failed (exit code $LASTEXITCODE)" }
-        Write-Success "Pushed promote branch: $PromoteBranch"
-
-        # Create PR
-        $prUrl = gh pr create --base $TargetBranch --head $PromoteBranch --title $Title --body $Body --repo aliacollins/EveLens 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "PR creation failed: $prUrl" }
-        Write-Success "Created PR: $prUrl"
-
-        # Merge PR (0 approvals required, merges immediately)
-        gh pr merge $prUrl --merge --repo aliacollins/EveLens 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "PR merge failed for $prUrl" }
-        Write-Success "Merged PR into $TargetBranch"
-
-        # Clean up remote promote branch
-        git push origin --delete "refs/heads/$PromoteBranch" 2>$null
-        Write-Info "Deleted remote promote branch"
-    } else {
-        Write-Info "[DRY RUN] Would push $PromoteBranch, create PR to $TargetBranch, and merge"
-    }
-}
-
-function Invoke-GitMerge {
-    param(
-        [string]$SourceBranch,
-        [string]$TargetBranch
-    )
-
-    if (-not $DryRun) {
-        # Use -B to checkout as a branch (not detached HEAD) while using
-        # explicit refs/heads/ to avoid ambiguity with tags of the same name
-        git checkout -B $TargetBranch "refs/heads/$TargetBranch"
-        if ($LASTEXITCODE -ne 0) { throw "git checkout $TargetBranch failed (exit code $LASTEXITCODE)" }
-
-        # CRITICAL: merge by explicit refs/heads/ — a bare branch name is ambiguous when a
-        # tag with the same name exists, and git resolves the TAG. This exact failure shipped
-        # v1.4.0 built from the months-old 'beta' release TAG instead of the beta branch.
-        $sourceRef = "refs/heads/$SourceBranch"
-        git show-ref --verify --quiet $sourceRef
-        if ($LASTEXITCODE -ne 0) { throw "Source branch '$SourceBranch' does not exist as a local branch ($sourceRef)" }
-        $expectedTip = git rev-parse $sourceRef
-
-        # First try a normal merge
-        git merge $sourceRef --no-ff -m "Merge $SourceBranch into $TargetBranch"
-        if ($LASTEXITCODE -ne 0) {
-            # Merge conflicted — abort and retry with -X theirs strategy.
-            # Cross-branch promotes (alpha→beta, beta→stable) always conflict on
-            # version files (SharedAssemblyInfo, README badges, patch XMLs) because
-            # both branches bump them independently. Using -X theirs takes the source
-            # branch content, then Phase 3 applies the correct target version on top.
-            git merge --abort 2>$null
-            Write-Warning "Normal merge conflicted. Retrying with source-wins strategy..."
-            git merge $sourceRef --no-ff -X theirs -m "Merge $SourceBranch into $TargetBranch"
-            if ($LASTEXITCODE -ne 0) {
-                git merge --abort 2>$null
-                throw "Merge conflict: $SourceBranch into $TargetBranch failed even with -X theirs. Manual resolution required."
-            }
-        }
-
-        # POST-MERGE CONTENT VERIFICATION: the source branch tip must now be an ancestor of
-        # the target. If it isn't, the merge brought in something other than the branch we
-        # asked for — hard stop before anything gets pushed or released.
-        git merge-base --is-ancestor $expectedTip HEAD
-        if ($LASTEXITCODE -ne 0) {
-            throw "CONTENT VERIFICATION FAILED: $SourceBranch tip ($expectedTip) is not contained in the merge result. The merge picked up the wrong ref. Aborting."
-        }
-        Write-Success "Content verified: $SourceBranch tip $($expectedTip.Substring(0,9)) is in the merge"
-    }
-    Write-Success "Merged $SourceBranch -> $TargetBranch"
-}
-
-# ============================================================================
-# VALIDATION
-# ============================================================================
-
-function Test-ReadmeStructure {
-    param([string]$Channel)
-
-    $readme = Get-Content (Join-Path $RepoRoot "README.md") -Raw
-    $issues = @()
-
-    if ($Channel -eq "alpha") {
-        if ($readme -notmatch "## Alpha Changelog \(Cumulative\)") {
-            $issues += "README missing '## Alpha Changelog (Cumulative)' section (required by release-alpha.ps1)"
-        }
-        if ($readme -notmatch "## Features Being Tested") {
-            $issues += "README missing '## Features Being Tested' section (required by release-alpha.ps1)"
-        }
-    }
-    if ($Channel -in @("beta", "stable")) {
-        if ($readme -notmatch "## What's New in \d+\.\d+\.\d+") {
-            $issues += "README missing '## What's New in X.Y.Z' section (required by release-beta.ps1)"
-        }
-    }
-
-    return $issues
-}
-
-function Test-GitHubRelease {
-    param(
-        [string]$Tag,
-        [string]$ExpectedVersion
-    )
-
-    try {
-        $releaseJson = gh release view $Tag --json name,tagName --repo aliacollins/evelens 2>$null
-        if (-not $releaseJson) {
-            Write-Warning "GitHub release '$Tag' not found"
-            return $false
-        }
-        $release = $releaseJson | ConvertFrom-Json
-        if ($release.name -notmatch [regex]::Escape($ExpectedVersion)) {
-            Write-Warning "GitHub release title '$($release.name)' doesn't contain '$ExpectedVersion'"
-            return $false
-        }
-        Write-Success "GitHub release verified: $($release.name)"
-        return $true
-    } catch {
-        Write-Warning "Could not verify GitHub release: $_"
-        return $false
-    }
-}
-
-# ============================================================================
-# MAIN PROMOTION LOGIC
+# PROMOTION
 # ============================================================================
 
 function Invoke-Promote {
-    $currentBranch = Get-CurrentBranch
-    $currentVersion = Get-CurrentVersion
-    $nextVersion = Get-NextVersion $currentVersion $Channel
-
-    Write-Host ""
-    Write-Host "============================================" -ForegroundColor White
-    Write-Host "  EveLens Promotion System" -ForegroundColor White
-    Write-Host "============================================" -ForegroundColor White
-    Write-Host ""
-    Write-Host "  Current Branch:  $currentBranch" -ForegroundColor Gray
-    Write-Host "  Current Version: $currentVersion" -ForegroundColor Gray
-    Write-Host "  Target Channel:  $Channel" -ForegroundColor Cyan
-    Write-Host "  Next Version:    $nextVersion" -ForegroundColor Green
-    Write-Host ""
-
-    if ($DryRun) {
-        Write-Host "  [DRY RUN - No changes will be made]" -ForegroundColor Yellow
-        Write-Host ""
+    $source = (Invoke-CheckedGit branch --show-current)
+    if (!$source) { throw 'Switch to the branch you intend to promote.' }
+    $sourceTip = Assert-SourceCommit
+    Assert-EveLensOrigin
+    $target = if ($Channel -eq 'stable') { 'main' } else { $Channel }
+    if ($Channel -eq 'beta' -and $source -cnotin 'alpha','beta') { throw 'Promote to beta from alpha or beta.' }
+    if ($Channel -eq 'stable' -and $source -cnotin 'beta','main') { throw 'Promote to stable from beta or main.' }
+    if (!$Message) {
+        if ($Channel -ne 'stable') { throw 'Provide a message for alpha or beta.' }
+        $Message = 'Production release'
     }
 
-    # ================================================================
-    # PHASE 1: VALIDATE - No changes made. Safe to fail at any point.
-    # ================================================================
-    Write-Step "Phase 1: Pre-flight validation..."
+    # A failed fetch must never select a stale branch or an identically named tag.
+    Invoke-CheckedGit fetch --no-tags origin "refs/heads/${target}:refs/remotes/origin/${target}"
+    $base = Invoke-CheckedGit rev-parse --verify "refs/remotes/origin/$target"
+    Assert-ChannelTip $target $base
+    if ($source -cin 'alpha','beta','main') { Assert-ChannelTip $source $sourceTip }
+    $next = if ($Version) { $Version } else { Get-NextVersion (Get-CurrentVersion) $Channel }
+    Assert-ChannelVersion $Channel $next
+    if ($Channel -ne 'alpha') { Assert-TagAvailable "v$next" }
 
-    # Check for message
-    if (-not $Message) {
-        if ($Channel -eq "stable") {
-            $Message = "Production release"
-        } else {
-            Write-Error "Message is required for $Channel promotions. Use -Message `"description`""
-            exit 1
+    # The old alpha-only README sections belonged to retired release scripts.
+    # The live release notes come from the tracked changelog.
+    if (!(Select-String -LiteralPath 'README.md' -Pattern "^## What's New in \d+\.\d+\.\d+" -Quiet) -or
+        !(Select-String -LiteralPath 'CHANGELOG.md' -Pattern '^## \[Unreleased\]' -Quiet)) {
+        throw 'Missing release documentation in README.md or CHANGELOG.md.'
+    }
+    Write-Step "$source at $sourceTip -> $target at $base ($next)"
+    $topic = "promote/$Channel-$(Get-Date -Format yyyyMMdd-HHmmss)-$($sourceTip.Substring(0,8))"
+    $title = if ($Channel -eq 'stable') { "Release v$next" } else { "$Channel ${next}: $Message" }
+    $workspace = New-VerificationDirectory
+    try {
+        if ($DryRun) {
+            Invoke-VerifiedCandidate -Commit $sourceTip -Workspace $workspace
+            Write-Info "Preview only. The actual promotion will test the final merge and version stamp again."
+            return
         }
-    }
-    Write-Success "Message: $Message"
-
-    # Check working tree
-    $uncommitted = Get-UncommittedChanges
-    if ($uncommitted) {
-        Write-Warning "Uncommitted changes detected - they will be included in this promotion"
-        Write-Info $uncommitted
-    }
-
-    # Verify build
-    if (-not $SkipBuild) {
-        if (-not (Test-Build)) {
-            Write-Error "Fix build errors before promoting"
-            exit 1
-        }
-    }
-
-    # Validate README structure for release scripts
-    $readmeIssues = Test-ReadmeStructure $Channel
-    if ($readmeIssues.Count -gt 0) {
-        foreach ($issue in $readmeIssues) {
-            Write-Error $issue
-        }
-        Write-Error "Fix README structure before promoting. Release scripts depend on these sections."
-        exit 1
-    }
-    Write-Success "README structure valid for $Channel release"
-
-    # Branch validation
-    $targetBranch = $Channel
-    if ($Channel -eq "stable") { $targetBranch = "main" }
-
-    if ($Channel -eq "beta" -and $currentBranch -ne "alpha") {
-        Write-Warning "Promoting to beta from '$currentBranch' instead of 'alpha'"
-    }
-    if ($Channel -eq "stable" -and $currentBranch -notin @("alpha", "beta")) {
-        Write-Warning "Promoting to stable from '$currentBranch' instead of 'alpha' or 'beta'"
-    }
-
-    Write-Success "All pre-flight checks passed"
-
-    $commitMsg = switch ($Channel) {
-        "alpha" { "Alpha $nextVersion`: $Message" }
-        "beta" { "Beta $nextVersion`: $Message" }
-        "stable" { "Release v$nextVersion" }
-    }
-
-    $isCrossBranch = ($currentBranch -ne $targetBranch)
-
-    # All promotions use a temporary branch + PR to satisfy branch protection.
-    # Protected branches (main, alpha, beta) require PRs — no direct push.
-    $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $promoteBranch = "promote/$Channel-$timestamp"
-
-    if ($isCrossBranch) {
-        # ================================================================
-        # CROSS-BRANCH PROMOTE (e.g., feature->alpha, alpha->beta)
-        # Merge source into a promote branch based on target, update version
-        # files, then PR into the protected target branch.
-        # ================================================================
-
-        Write-Step "Phase 2: Preparing promote branch from $targetBranch..."
-
+        # Never reset an existing branch. Conflicts must be resolved and reviewed on
+        # the source branch, not by a blanket source-wins merge.
+        Invoke-CheckedGit switch --no-track -c $topic $base
         try {
-            # Commit any uncommitted changes on source branch first
-            if (-not $DryRun) {
-                $uncommitted = Get-UncommittedChanges
-                if ($uncommitted) {
-                    git add -A
-                    if ($LASTEXITCODE -ne 0) { throw "git add failed" }
-                    git commit -m "Pre-promote: include uncommitted changes on $currentBranch"
-                    if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
-                    Write-Success "Committed uncommitted changes on $currentBranch"
-                }
-            }
-
-            Write-Info "Pushing $currentBranch..."
-            Invoke-GitPush $currentBranch
-
-            if (-not $DryRun) {
-                # Create promote branch from target, merge source into it
-                git fetch origin "refs/heads/${targetBranch}:refs/remotes/origin/${targetBranch}" 2>$null
-                git checkout -B $promoteBranch "origin/$targetBranch"
-                if ($LASTEXITCODE -ne 0) { throw "git checkout promote branch from $targetBranch failed" }
-
-                # CRITICAL: merge by explicit refs/heads/ — a bare name resolves to a TAG when
-                # one shares the name (this shipped v1.4.0 from the stale 'beta' release tag).
-                $sourceRef = "refs/heads/$currentBranch"
-                git show-ref --verify --quiet $sourceRef
-                if ($LASTEXITCODE -ne 0) { throw "Source branch '$currentBranch' does not exist as a local branch ($sourceRef)" }
-                $expectedTip = git rev-parse $sourceRef
-
-                # Merge source branch into promote branch
-                git merge $sourceRef --no-ff -m "Merge $currentBranch into $targetBranch"
-                if ($LASTEXITCODE -ne 0) {
-                    git merge --abort 2>$null
-                    Write-Warning "Normal merge conflicted. Retrying with source-wins strategy..."
-                    git merge $sourceRef --no-ff -X theirs -m "Merge $currentBranch into $targetBranch"
-                    if ($LASTEXITCODE -ne 0) {
-                        git merge --abort 2>$null
-                        throw "Merge conflict: $currentBranch into promote branch failed even with -X theirs. Manual resolution required."
+            if ($base -ne $sourceTip) {
+                try {
+                    Invoke-CheckedGit merge --no-ff -m "Merge $source into $target" $sourceTip
+                } catch {
+                    if (Test-Path -LiteralPath (Invoke-CheckedGit rev-parse --git-path MERGE_HEAD)) {
+                        Invoke-CheckedGit merge --abort
                     }
+                    throw
                 }
-
-                # POST-MERGE CONTENT VERIFICATION: source tip must be an ancestor of the result
-                git merge-base --is-ancestor $expectedTip HEAD
-                if ($LASTEXITCODE -ne 0) {
-                    throw "CONTENT VERIFICATION FAILED: $currentBranch tip ($expectedTip) is not in the merge result. Wrong ref was merged. Aborting."
-                }
-                Write-Success "Content verified: $currentBranch tip $($expectedTip.Substring(0,9)) is in the merge"
-                Write-Success "Merged $currentBranch into promote branch"
             }
-        } catch {
-            Write-Error "Merge failed: $_"
-            if (-not $DryRun) {
-                git checkout $currentBranch 2>$null
-                git branch -D $promoteBranch 2>$null
-            }
-            exit 1
-        }
-
-        # Phase 3: Update version files on the promote branch and commit
-        Write-Step "Phase 3: Updating version files on promote branch..."
-
-        try {
-            Update-SharedAssemblyInfo $nextVersion $Channel
-            Update-Changelog $nextVersion $Message $Channel
-            Update-PatchXml $nextVersion $Channel $Message
-            Update-ReadmeVersion $nextVersion $Channel
-        } catch {
-            Write-Error "File update failed: $_"
-            if (-not $DryRun) {
-                git checkout $currentBranch 2>$null
-                git branch -D $promoteBranch 2>$null
-            }
-            exit 1
-        }
-
-        try {
-            Invoke-GitCommit $commitMsg
-        } catch {
-            Write-Error "Commit failed: $_"
-            if (-not $DryRun) {
-                git checkout $currentBranch 2>$null
-                git branch -D $promoteBranch 2>$null
-            }
-            exit 1
-        }
-
-        # PR into target
-        Write-Step "Phase 3b: Creating PR to $targetBranch..."
-        try {
-            Invoke-PullRequestMerge $promoteBranch $targetBranch $commitMsg "Automated promotion: $currentBranch -> $targetBranch ($nextVersion)`n`n$Message"
-        } catch {
-            Write-Error "PR merge failed: $_"
-            Write-Warning "Promote branch '$promoteBranch' is still on remote. Create PR manually."
-            if (-not $DryRun) { git checkout $currentBranch 2>$null }
-            exit 1
-        }
-
-        # Return to source branch and sync local target
-        if (-not $DryRun) {
-            git checkout $currentBranch 2>$null
-            git fetch origin "refs/heads/${targetBranch}:refs/heads/${targetBranch}" 2>$null
-            git branch -D $promoteBranch 2>$null
-        }
-
-    } else {
-        # ================================================================
-        # SAME-BRANCH PROMOTE (e.g., on alpha, promoting to alpha)
-        # Create a promote branch from current state, update version files,
-        # then PR into the protected branch.
-        # ================================================================
-
-        Write-Step "Phase 2: Preparing promote branch..."
-
-        if (-not $DryRun) {
-            git checkout -b $promoteBranch
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create promote branch" }
-        }
-
-        try {
-            Update-SharedAssemblyInfo $nextVersion $Channel
-            Update-Changelog $nextVersion $Message $Channel
-            Update-PatchXml $nextVersion $Channel $Message
-            Update-ReadmeVersion $nextVersion $Channel
-        } catch {
-            Write-Error "File update failed: $_"
-            if (-not $DryRun) {
-                git checkout -- .
-                git checkout $targetBranch 2>$null
-                git branch -D $promoteBranch 2>$null
-            }
-            exit 1
-        }
-
-        # Phase 3: Commit and PR
-        Write-Step "Phase 3: Committing and creating PR..."
-
-        try {
-            Invoke-GitCommit $commitMsg
-        } catch {
-            Write-Error "Commit failed: $_"
-            if (-not $DryRun) {
-                git checkout -- .
-                git checkout $targetBranch 2>$null
-                git branch -D $promoteBranch 2>$null
-            }
-            exit 1
-        }
-
-        try {
-            Invoke-PullRequestMerge $promoteBranch $targetBranch $commitMsg "Automated promotion: $targetBranch ($nextVersion)`n`n$Message"
-        } catch {
-            Write-Error "PR merge failed: $_"
-            Write-Warning "Promote branch '$promoteBranch' is still on remote. Create PR manually."
-            if (-not $DryRun) { git checkout $targetBranch 2>$null }
-            exit 1
-        }
-
-        # Return to target branch and sync
-        if (-not $DryRun) {
-            git checkout $targetBranch 2>$null
-            git pull origin $targetBranch 2>$null
-            git branch -D $promoteBranch 2>$null
-        }
-    }
-
-    # ================================================================
-    # PHASE 4: RELEASE - Best-effort. Push already succeeded.
-    # ================================================================
-    Write-Step "Phase 4: Building and creating GitHub release..."
-    $releaseScript = switch ($Channel) {
-        "alpha"  { "release-alpha.ps1" }
-        "beta"   { "release-beta.ps1" }
-        "stable" { "release-stable.ps1" }
-    }
-    $releaseScriptPath = Join-Path $ScriptDir $releaseScript
-
-    if ($DryRun) {
-        Write-Info "[DRY RUN] Would run: $releaseScript"
-    } else {
-        try {
-            if ($Channel -eq "stable") {
-                $stableVersion = $nextVersion -replace '-.*$', ''
-                & $releaseScriptPath $stableVersion
+            Invoke-CheckedGit merge-base --is-ancestor $sourceTip HEAD
+            Update-SharedAssemblyInfo $next $Channel
+            Update-Changelog $next $Message $Channel
+            Update-PatchXml $next $Channel $Message
+            Update-ReadmeVersion $next $Channel
+            Invoke-CheckedGit add -u -- SharedAssemblyInfo.cs CHANGELOG.md README.md updates
+            Invoke-CheckedGit commit -m $title
+            $tested = Assert-SourceCommit
+            Invoke-VerifiedCandidate -Commit $tested -Workspace $workspace
+            if ((Get-EveLensVersion) -cne $next) { throw 'Version stamp mismatch.' }
+        } finally {
+            # Preserve any failed edits for inspection. Do not discard a user's changes.
+            if (!(Invoke-CheckedGit status --porcelain --untracked-files=no)) {
+                Invoke-CheckedGit switch $source
             } else {
-                & $releaseScriptPath
+                Write-Warning "Changes were left on $topic. Nothing was pushed."
             }
-            Write-Success "Release script completed"
-        } catch {
-            Write-Warning "Release script failed: $_"
-            Write-Warning "Run manually: .\scripts\$releaseScript"
         }
-    }
 
-    # Post-flight: Verify GitHub release exists with correct version
-    Write-Step "Verifying GitHub release..."
-    $releaseTag = switch ($Channel) {
-        "alpha"  { "alpha" }
-        "beta"   { "beta" }
-        "stable" { "v$nextVersion" }
+        $null = Assert-SourceCommit $sourceTip
+        Assert-ChannelTip $target $base
+        if ($source -cnotin 'main','alpha','beta') {
+            Invoke-CheckedGit push origin "${sourceTip}:refs/heads/$source"
+        }
+        Invoke-CheckedGit push origin "${tested}:refs/heads/$topic"
+        $url = Invoke-CheckedGh pr create --repo $script:ReleaseRepo --base $target --head $topic --title $title --body "Tested commit $tested. $Message"
+        $pr = Invoke-CheckedGh pr view $url --repo $script:ReleaseRepo --json baseRefOid,headRefOid,baseRefName,isCrossRepository | ConvertFrom-Json
+        if ($pr.isCrossRepository -ne $false -or $pr.headRefOid -cne $tested -or
+            $pr.baseRefOid -cne $base -or $pr.baseRefName -cne $target) { throw "PR changed. Review $url." }
+        Invoke-CheckedGh pr merge $url --repo $script:ReleaseRepo --merge --match-head-commit $tested
+        Invoke-CheckedGit fetch --no-tags origin "refs/heads/${target}:refs/remotes/origin/${target}"
+        $result = Invoke-CheckedGit rev-parse --verify "refs/remotes/origin/$target"
+        Invoke-CheckedGit merge-base --is-ancestor $tested $result
+        if ((Invoke-CheckedGit rev-parse "$result^{tree}") -cne (Invoke-CheckedGit rev-parse "$tested^{tree}")) {
+            throw 'The merged tree differs from the tested tree. Stop before publishing.'
+        }
+        if ($source -ceq $target) { Invoke-CheckedGit merge --ff-only $result }
+        # Delete only this temporary branch, and only if it still names the tested commit.
+        Invoke-CheckedGit update-ref -d "refs/heads/$topic" $tested
+        if (Invoke-CheckedGit ls-remote --heads origin "refs/heads/$topic") {
+            Invoke-CheckedGit push "--force-with-lease=refs/heads/${topic}:$tested" origin ":refs/heads/$topic"
+        }
+        Write-Success "Promoted $next to $target. Run scripts/release.ps1 from the updated channel branch to package it."
+    } finally {
+        Remove-VerificationDirectory $workspace
     }
-
-    if ($DryRun) {
-        Write-Info "[DRY RUN] Would verify GitHub release tag: $releaseTag"
-    } else {
-        Test-GitHubRelease $releaseTag $nextVersion | Out-Null
-    }
-
-    # Summary
-    Write-Host ""
-    Write-Host "============================================" -ForegroundColor Green
-    Write-Host "  PROMOTION COMPLETE" -ForegroundColor Green
-    Write-Host "============================================" -ForegroundColor Green
-    Write-Host ""
-    Write-Host "  Version: $nextVersion" -ForegroundColor White
-    Write-Host "  Branch:  $targetBranch" -ForegroundColor White
-    Write-Host "  Message: $Message" -ForegroundColor White
-    Write-Host ""
 }
 
-# Run
-Invoke-Promote
+Push-Location -LiteralPath $RepoRoot
+try { Invoke-Promote } finally { Pop-Location }

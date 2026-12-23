@@ -6,6 +6,76 @@
 <evelens>
   <releases>
     <release>
+      <date>2026-11-26</date>
+      <version>1.5.5.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.5</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.5/EveLens-install-1.5.5.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.5
+
+Game data 3714173, attribute optimizer with boosters, plan editor and skill farm fixes]]></message>
+    </release>
+    <release>
+      <date>2026-10-27</date>
+      <version>1.5.4.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.4</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.4/EveLens-install-1.5.4.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.4
+
+Character groups from the card menu]]></message>
+    </release>
+    <release>
+      <date>2026-10-03</date>
+      <version>1.5.3.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.3</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.3/EveLens-install-1.5.3.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.3
+
+SKINR Studio taken out of EveLens for now]]></message>
+    </release>
+    <release>
+      <date>2026-08-29</date>
+      <version>1.5.2.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.2</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.2/EveLens-install-1.5.2.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.2
+
+Open Source Credits in About, ACKNOWLEDGEMENTS.md]]></message>
+    </release>
+    <release>
+      <date>2026-08-28</date>
+      <version>1.5.1.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.1</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.1/EveLens-install-1.5.1.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.1
+
+macOS: DMG installer, translocation self-heal, update diagnostics]]></message>
+    </release>
+    <release>
+      <date>2026-08-28</date>
+      <version>1.5.0.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.5.0</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.5.0/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0
+
+1.5.0 stable: SKINR Studio, Paragon Hub, Doctrine Designer round two, first-class macOS, .NET 10]]></message>
+    </release>
+    <release>
+      <date>2026-08-10</date>
+      <version>1.4.0.0</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/v1.4.0</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/v1.4.0/EveLens-install-1.4.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.4.0
+
+1.4.0: Korean language, Attribute Optimizer, community fix train, SDE 3458726, EVE Accuracy Suite, auto-update opt-in]]></message>
+    </release>
+    <release>
       <date>2026-04-09</date>
       <version>1.2.1.0</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/v1.2.1</url>

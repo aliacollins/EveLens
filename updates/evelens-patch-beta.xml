@@ -6,54 +6,104 @@
 <evelens>
   <releases>
     <release>
-      <date>2026-06-03</date>
-      <version>1.4.0.3</version>
+      <date>2026-08-28</date>
+      <version>1.5.0.19</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.4.0.exe</autopatchurl>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
       <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.4.0-beta.3
+      <message><![CDATA[EveLens 1.5.0-beta.19
 
-Korean (ko) language support: 464 UI strings + 50K SDE names (Discussion #79)]]></message>
+macOS translocation self-heal, honest update pre-flight, DMG installer]]></message>
     </release>
     <release>
-      <date>2026-06-03</date>
-      <version>1.4.0.2</version>
+      <date>2026-08-28</date>
+      <version>1.5.0.18</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.4.0.exe</autopatchurl>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
       <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.4.0-beta.2
+      <message><![CDATA[EveLens 1.5.0-beta.18
 
-Beta feedback fixes: plan delete (#80), PI idle/product/layout (#66), hide-maxed filter (#71)]]></message>
+Update diagnostics: Velopack log into trace (PII-redacted), failure dialog with real reason]]></message>
     </release>
     <release>
-      <date>2026-06-03</date>
-      <version>1.4.0.1</version>
+      <date>2026-08-28</date>
+      <version>1.5.0.17</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.4.0.exe</autopatchurl>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
       <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.4.0-beta.1
+      <message><![CDATA[EveLens 1.5.0-beta.17
 
-Beta feedback fixes: plan delete (#80), PI idle/product/layout (#66), hide-maxed filter (#71)]]></message>
+Doctrine comparison alignment rework (odon #137)]]></message>
     </release>
     <release>
-      <date>2026-06-03</date>
-      <version>1.4.0.1</version>
+      <date>2026-08-28</date>
+      <version>1.5.0.16</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.4.0.exe</autopatchurl>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
       <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.4.0-beta.1
+      <message><![CDATA[EveLens 1.5.0-beta.16
 
-Beta feedback fixes: plan delete (#80), PI idle/product/layout (#66), hide-maxed filter (#71)]]></message>
+macOS in-place auto-updates via Velopack]]></message>
     </release>
     <release>
-      <date>2026-05-10</date>
-      <version>1.3.0.1</version>
+      <date>2026-08-28</date>
+      <version>1.5.0.15</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.3.0.exe</autopatchurl>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
       <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.3.0-beta.1
+      <message><![CDATA[EveLens 1.5.0-beta.15
 
-Skill Farm configurable base SP, What's New dialog, Code Graph system]]></message>
+macOS signing entitlements fix; Velopack update-path verification]]></message>
+    </release>
+    <release>
+      <date>2026-08-28</date>
+      <version>1.5.0.14</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0-beta.14
+
+Mac single-file startup fix; supercapitals lose the Hangar preset]]></message>
+    </release>
+    <release>
+      <date>2026-08-28</date>
+      <version>1.5.0.13</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0-beta.13
+
+Hub performance overhaul, signed+notarized macOS builds, Doctrine missing-skills view]]></message>
+    </release>
+    <release>
+      <date>2026-08-27</date>
+      <version>1.5.0.12</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0-beta.12
+
+Overview account badge no longer clips at large font scales]]></message>
+    </release>
+    <release>
+      <date>2026-08-27</date>
+      <version>1.5.0.11</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0-beta.11
+
+SKINR first-run walkthrough, live collection data, loader everywhere; app-wide scrollbar fix]]></message>
+    </release>
+    <release>
+      <date>2026-08-27</date>
+      <version>1.5.0.10</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/beta</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/beta/EveLens-install-1.5.0.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.0-beta.10
+
+SKINR landing + monitored SKINR data, priority feature, Doctrine clipboard/frozen panes, SDE 3480926 (#135 #136 #137 #139)]]></message>
     </release>
   </releases>
   <datafiles>

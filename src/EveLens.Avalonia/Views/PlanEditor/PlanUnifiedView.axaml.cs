@@ -267,17 +267,16 @@ namespace EveLens.Avalonia.Views.PlanEditor
                         IBrush? availBrush = null;
                         if (character is Character charModel)
                         {
-                            bool canRemap = charModel.AvailableReMaps > 0
-                                || charModel.LastReMapTimed == DateTime.MinValue
-                                || DateTime.UtcNow >= charModel.LastReMapTimed.AddDays(365);
-                            if (canRemap)
+                            DateTime remapNow = DateTime.UtcNow;
+                            RemapAvailability remapState = charModel.RemapAvailability;
+                            if (remapState.CanRemapAt(remapNow))
                             {
                                 availText = Loc.Get("Plan.RemapAvailable");
                                 availBrush = new SolidColorBrush(Color.Parse("#FF81C784"));
                             }
                             else
                             {
-                                int daysUntil = (int)(charModel.LastReMapTimed.AddDays(365) - DateTime.UtcNow).TotalDays;
+                                int daysUntil = remapState.DaysUntilTimedRemap(remapNow);
                                 availText = string.Format(Loc.Get("Plan.RemapInDays"), daysUntil);
                                 availBrush = new SolidColorBrush(Color.Parse("#FFFFD54F"));
                             }
@@ -515,12 +514,53 @@ namespace EveLens.Avalonia.Views.PlanEditor
             var sortedEntries = _viewModel.DisplayPlan?.ToArray();
             _queueVm.Initialize(_viewModel.Plan, _viewModel.Character as Character, sortedEntries);
 
+            // Priority bands follow the VM (which follows the plan's saved sorting
+            // preferences), so a plan saved grouped reopens grouped.
+            bool priorityBands = _viewModel.GroupByPriority;
+            if (QueueListControl.GroupByPriority != priorityBands)
+                QueueListControl.GroupByPriority = priorityBands;
+            GroupByPriorityBtn.Content = priorityBands
+                ? Loc.Get("Plan.GroupedByPriority") : Loc.Get("Plan.GroupByPriority");
+
             QueueListControl.SetViewModel(_queueVm);
 
             if (!_queueEventsWired)
             {
                 QueueListControl.Reordered += OnQueueReordered;
                 QueueListControl.SkillDoubleClicked += OnQueueSkillDoubleClicked;
+                // Single-click selection feeds the sidebar's Selected Skill card —
+                // the schedule design is a master-detail, not a double-click secret.
+                QueueListControl.SelectionChanged += item =>
+                {
+                    _selectedQueueItem = item;
+                    if (_activeSidebarTab == "Plan")
+                        BuildSidebarContent();
+                };
+                // Level pips are editable: pip N retargets the skill to level N —
+                // planning prerequisites in on the way up, cascading dependents out
+                // on the way down.
+                QueueListControl.LevelChangeRequested += (item, level) =>
+                {
+                    try
+                    {
+                        if (_viewModel?.Plan == null) return;
+                        if (level > item.Level)
+                            _viewModel.Plan.PlanTo(item.Skill, level);
+                        else if (level < item.Level)
+                            RemoveSkillLevelsAbove(item.Skill, level);
+                        else
+                            return;
+                        _viewModel.UpdateDisplayPlan();
+                        Refresh();
+                        UpdateStatsHeader();
+                        BuildSidebarContent();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppServices.TraceService?.Trace(
+                            $"PlanEditor: level change failed: {ex.Message}");
+                    }
+                };
                 // Right-click menu on queue rows: reuse the full skill context menu (Plan to
                 // level, move, priority, Insert Remap Point). The menu was previously only
                 // attached in the legacy row builder that no longer renders, leaving the
@@ -549,6 +589,8 @@ namespace EveLens.Avalonia.Views.PlanEditor
             // Reset group button state
             QueueListControl.GroupByAttribute = false;
             GroupByAttrBtn.Content = Loc.Get("Plan.GroupByAttr");
+            QueueListControl.GroupByPriority = false;
+            GroupByPriorityBtn.Content = Loc.Get("Plan.GroupByPriority");
 
             UpdateStatsHeader();
             if (_activeSidebarTab == "Plan")
@@ -740,7 +782,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             string secName = GetAttributeShortName(divider.DominantSecondary);
 
             // Auto-optimize
-            var autoItem = new MenuItem { Header = $"\u26A1 Auto-optimize all remap points" };
+            var autoItem = new MenuItem { Header = "Auto-optimize all remap points" };
             autoItem.Click += (_, _) => EnsureOptimizationRun();
             menu.Items.Add(autoItem);
 
@@ -946,11 +988,8 @@ namespace EveLens.Avalonia.Views.PlanEditor
                     Padding = new Thickness(3, 0),
                     Margin = new Thickness(0, 0, 4, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = "\uD83D\uDCD6",
-                        FontSize = FontScaleService.Caption,
-                    }
+                    Child = Codicon.Icon(Codicon.Book, FontScaleService.Caption,
+                        new SolidColorBrush(Color.Parse("#FFCF6679")))
                 };
                 ToolTip.SetTip(bookBadge, $"Skillbook not owned \u2014 {item.Entry.Skill.FormattedCost}");
                 nameStack.Children.Add(bookBadge);
@@ -1014,8 +1053,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             {
                 var upBtn = new Button
                 {
-                    Content = "\u25B2",
-                    FontSize = FontScaleService.Tiny,
+                    Content = Codicon.Icon(Codicon.ArrowUp, FontScaleService.Tiny),
                     Padding = new Thickness(3, 0),
                     CornerRadius = new CornerRadius(3),
                     Background = Brushes.Transparent,
@@ -1034,8 +1072,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             {
                 var downBtn = new Button
                 {
-                    Content = "\u25BC",
-                    FontSize = FontScaleService.Tiny,
+                    Content = Codicon.Icon(Codicon.ArrowDown, FontScaleService.Tiny),
                     Padding = new Thickness(3, 0),
                     CornerRadius = new CornerRadius(3),
                     Background = Brushes.Transparent,
@@ -1255,8 +1292,21 @@ namespace EveLens.Avalonia.Views.PlanEditor
             details.Click += (_, _) => ShowSkillDetail(item.Entry.Skill);
             menu.Items.Add(details);
 
+            // Priority is picked, not cycled: the old single item stepped 1 -> 2 -> ... -> 5
+            // silently, so a click looked like nothing happened (Issue #135).
             var priority = new MenuItem { Header = Loc.Get("PlanEditor.ChangePriority") };
-            priority.Click += (_, _) => OnChangePriorityItem(item);
+            for (int p = 1; p <= 5; p++)
+            {
+                int targetPriority = p;
+                var mi = new MenuItem
+                {
+                    Header = string.Format(Loc.Get("PlanEditor.PriorityFmt"), p),
+                    ToggleType = MenuItemToggleType.Radio,
+                    IsChecked = item.Entry.Priority == p,
+                };
+                mi.Click += (_, _) => OnChangePriorityItem(item, targetPriority);
+                priority.Items.Add(mi);
+            }
             menu.Items.Add(priority);
 
             menu.Items.Add(new Separator());
@@ -1265,7 +1315,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
 
             // Attribute remapping lives in its own window now — inline plan-table mutation
             // proved fragile and undiscoverable (Issue #71). One entry point, atomic apply.
-            var optimizeItem = new MenuItem { Header = "⚡ " + Loc.Get("PlanEditor.OptimizeAttributes") };
+            var optimizeItem = new MenuItem { Header = Loc.Get("PlanEditor.OptimizeAttributes") };
             optimizeItem.Click += (_, _) => OpenOptimizeWindow();
             menu.Items.Add(optimizeItem);
 
@@ -1374,6 +1424,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
         }
 
         private StaticSkill? _sidebarDetailSkill;
+        private PlanQueueItem? _selectedQueueItem;
 
         private void BuildSidebarContent()
         {
@@ -1418,6 +1469,221 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 var op = plan.TryRemoveSet(entriesToRemove);
                 op.Perform();
             }
+        }
+
+        /// <summary>
+        /// The sidebar's Selected Skill card: identity (name, rank, pair), where the
+        /// entry sits in the plan (starts after, completes, training rate), what it
+        /// unlocks, and a remove action — the inspector half of the schedule design.
+        /// </summary>
+        private void BuildSelectedSkillSection(PlanQueueItem item, Character? character)
+        {
+            var goldBrush = GoldBrush;
+            var dimBrush = new SolidColorBrush(Color.Parse("#FF909090"));
+
+            SidebarContent.Children.Add(new Border
+            {
+                Height = 1,
+                Background = (IBrush)Application.Current!.FindResource("EveBorderBrush")!,
+                Margin = new Thickness(0, 6, 0, 2),
+            });
+            SidebarContent.Children.Add(new TextBlock
+            {
+                Text = Loc.Get("PlanEditor.SelectedSkill").ToUpperInvariant(),
+                FontSize = FontScaleService.Caption,
+                Foreground = dimBrush,
+            });
+            SidebarContent.Children.Add(new TextBlock
+            {
+                Text = item.DisplayName,
+                FontSize = FontScaleService.Subheading,
+                FontWeight = FontWeight.Bold,
+                Foreground = goldBrush,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            SidebarContent.Children.Add(new TextBlock
+            {
+                Text = $"{Loc.Get("Eve.Rank")} {item.Skill.Rank} · " +
+                       $"{item.Skill.PrimaryAttribute} / {item.Skill.SecondaryAttribute}",
+                FontSize = FontScaleService.Small,
+                Foreground = new SolidColorBrush(Color.Parse("#FFB59CD9")),
+            });
+            SidebarContent.Children.Add(new TextBlock
+            {
+                Text = FormatTime(item.TrainingTime),
+                FontSize = FontScaleService.Heading,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = (IBrush)Application.Current!.FindResource("EveTextPrimaryBrush")!,
+            });
+
+            // In this plan: position, projected completion, live rate.
+            SidebarContent.Children.Add(new TextBlock
+            {
+                Text = Loc.Get("PlanEditor.InThisPlan").ToUpperInvariant(),
+                FontSize = FontScaleService.Caption,
+                Foreground = dimBrush,
+                Margin = new Thickness(0, 6, 0, 0),
+            });
+            var items = QueueListControl.QueueItems;
+            int index = -1;
+            for (int i = 0; i < items.Count; i++)
+                if (items[i] == item) { index = i; break; }
+
+            // The inspector and the list must feel like ONE surface: locate scrolls
+            // the entry into view, the arrows reorder without touching the mouse-drag.
+            var actionRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Margin = new Thickness(0, 2, 0, 0),
+            };
+            var locateBtn = new Button
+            {
+                Content = Codicon.IconText(Codicon.Target,
+                    Loc.Get("PlanEditor.LocateInPlan"), FontScaleService.Caption),
+                FontSize = FontScaleService.Caption,
+                Padding = new Thickness(8, 2),
+                CornerRadius = new CornerRadius(10),
+            };
+            var capturedForLocate = item;
+            locateBtn.Click += (_, _) => QueueListControl.ScrollToItem(capturedForLocate);
+            actionRow.Children.Add(locateBtn);
+            if (index > 0)
+            {
+                var upBtn = new Button
+                {
+                    Content = Codicon.Icon(Codicon.ArrowUp, FontScaleService.Caption),
+                    Padding = new Thickness(8, 2), CornerRadius = new CornerRadius(10),
+                    DataContext = item,
+                };
+                ToolTip.SetTip(upBtn, Loc.Get("PlanEditor.MoveUp"));
+                upBtn.Click += OnMoveItemUp;
+                actionRow.Children.Add(upBtn);
+            }
+            if (index >= 0 && index < items.Count - 1)
+            {
+                var downBtn = new Button
+                {
+                    Content = Codicon.Icon(Codicon.ArrowDown, FontScaleService.Caption),
+                    Padding = new Thickness(8, 2), CornerRadius = new CornerRadius(10),
+                    DataContext = item,
+                };
+                ToolTip.SetTip(downBtn, Loc.Get("PlanEditor.MoveDown"));
+                downBtn.Click += OnMoveItemDown;
+                actionRow.Children.Add(downBtn);
+            }
+            SidebarContent.Children.Add(actionRow);
+            if (index > 0)
+                SidebarContent.Children.Add(SidebarKeyValue(
+                    Loc.Get("Optimizer.StartsAfter"), items[index - 1].DisplayName, goldBrush));
+            if (index >= 0)
+            {
+                TimeSpan through = TimeSpan.Zero;
+                for (int i = 0; i <= index; i++)
+                    through += items[i].TrainingTime;
+                SidebarContent.Children.Add(SidebarKeyValue(
+                    Loc.Get("PlanEditor.Completes"),
+                    PlanSchedule.CompletionDate(DateTime.UtcNow, through).ToString("MMM d, yyyy"), null));
+            }
+            if (character != null)
+            {
+                float rate = character.GetBaseSPPerHour(item.Skill);
+                SidebarContent.Children.Add(SidebarKeyValue(
+                    Loc.Get("PlanEditor.TrainingRate"), $"{rate:N0} SP/h", null));
+            }
+
+            // Unlocks: the doors this level opens.
+            var dependents = StaticSkills.GetDependentSkills(item.Skill);
+            if (dependents.Count > 0)
+            {
+                SidebarContent.Children.Add(new TextBlock
+                {
+                    Text = Loc.Get("PlanEditor.Unlocks").ToUpperInvariant(),
+                    FontSize = FontScaleService.Caption,
+                    Foreground = dimBrush,
+                    Margin = new Thickness(0, 6, 0, 0),
+                });
+                // Five pills, then a count: a wall of gold outlines competed with
+                // the plan itself for attention. Muted borders, dim text.
+                var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                var mutedBorder = new SolidColorBrush(Color.Parse("#44E6A817"));
+                foreach (var dep in dependents.OrderBy(d => d.Skill.LocalizedName).Take(5))
+                {
+                    wrap.Children.Add(new Border
+                    {
+                        BorderBrush = mutedBorder,
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(10),
+                        Padding = new Thickness(8, 2),
+                        Margin = new Thickness(0, 0, 4, 4),
+                        Child = new TextBlock
+                        {
+                            Text = dep.Skill.LocalizedName,
+                            FontSize = FontScaleService.Caption,
+                            Foreground = new SolidColorBrush(Color.Parse("#FFB8AE8E")),
+                        },
+                    });
+                }
+                if (dependents.Count > 5)
+                {
+                    wrap.Children.Add(new TextBlock
+                    {
+                        Text = string.Format(Loc.Get("PlanEditor.MoreFmt"), dependents.Count - 5),
+                        FontSize = FontScaleService.Caption,
+                        Foreground = new SolidColorBrush(Color.Parse("#FF909090")),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(2, 0, 0, 4),
+                    });
+                }
+                SidebarContent.Children.Add(wrap);
+            }
+
+            // Remove from plan — cascades through dependents via TryRemoveSet.
+            var removeBtn = new Button
+            {
+                Content = Codicon.IconText(Codicon.Trash, Loc.Get("PlanEditor.RemoveFromPlan"),
+                    FontScaleService.Small,
+                    (IBrush)Application.Current!.FindResource("EveErrorRedBrush")!),
+                FontSize = FontScaleService.Small,
+                Foreground = (IBrush)Application.Current!.FindResource("EveErrorRedBrush")!,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0, 4),
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            removeBtn.Click += (_, _) =>
+            {
+                RemoveSkillLevelsAbove(item.Skill, item.Level - 1);
+                _selectedQueueItem = null;
+                _viewModel!.UpdateDisplayPlan();
+                Refresh();
+                UpdateStatsHeader();
+                BuildSidebarContent();
+            };
+            SidebarContent.Children.Add(removeBtn);
+        }
+
+        private Control SidebarKeyValue(string label, string value, IBrush? valueBrush)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            grid.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = FontScaleService.Small,
+                Foreground = new SolidColorBrush(Color.Parse("#FF909090")),
+            });
+            var v = new TextBlock
+            {
+                Text = value,
+                FontSize = FontScaleService.Small,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = valueBrush ??
+                    (IBrush)Application.Current!.FindResource("EveTextPrimaryBrush")!,
+                HorizontalAlignment = HorizontalAlignment.Right,
+            };
+            Grid.SetColumn(v, 1);
+            grid.Children.Add(v);
+            return grid;
         }
 
         private void ShowSkillDetail(StaticSkill skill)
@@ -1836,12 +2102,15 @@ namespace EveLens.Avalonia.Views.PlanEditor
             };
             var heroStack = new StackPanel { Spacing = 2 };
 
+            // One compact line, not a second hero: the stats band above the list
+            // already carries the headline — duplicating it at full size wasted the
+            // inspector's space (review point 3).
             heroStack.Children.Add(new TextBlock
             {
                 Text = FormatTime(stats.TrainingTime),
-                FontSize = FontScaleService.Title,
+                FontSize = FontScaleService.Subheading,
                 FontWeight = FontWeight.Bold,
-                Foreground = GoldBrush,
+                Foreground = (IBrush)Application.Current!.FindResource("EveTextPrimaryBrush")!,
             });
 
             int totalEntries = _viewModel.EntryCount;
@@ -1862,7 +2131,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             // Finish date
             if (stats.TrainingTime > TimeSpan.Zero)
             {
-                var finishDate = DateTime.UtcNow + stats.TrainingTime;
+                var finishDate = PlanSchedule.CompletionDate(DateTime.UtcNow, stats.TrainingTime);
                 heroStack.Children.Add(new TextBlock
                 {
                     Text = $"{Loc.Get("PlanEditor.Finishes")} {finishDate:MMM d, yyyy}",
@@ -1897,15 +2166,41 @@ namespace EveLens.Avalonia.Views.PlanEditor
             // ── Optimize section ──
             BuildOptimizeSection(character);
 
+            // ── Remap budget line: how many of the year-locked remaps this plan
+            // spends, and how many the character still has to spend.
+            if (character != null)
+            {
+                int used = _viewModel.Plan?.Count(e => e.Remapping != null) ?? 0;
+                int available = Math.Max(0,
+                    character.RemapAvailability.AvailableAt(DateTime.UtcNow) - used);
+                string remapLine = used == 0
+                    ? string.Format(Loc.Get("PlanEditor.RemapsNoneFmt"), available)
+                    : available == 0
+                        ? string.Format(Loc.Get("PlanEditor.RemapsScheduledFmt"), used) +
+                          " · " + Loc.Get("PlanEditor.RemapsAllUsed")
+                        : string.Format(Loc.Get("PlanEditor.RemapsScheduledFmt"), used) +
+                          " · " + string.Format(Loc.Get("PlanEditor.RemapsRemainingFmt"), available);
+                SidebarContent.Children.Add(new TextBlock
+                {
+                    Text = remapLine,
+                    FontSize = FontScaleService.Small,
+                    Foreground = new SolidColorBrush(Color.Parse("#FF909090")),
+                });
+            }
+
+            // ── Selected skill: the master-detail half of the schedule design.
+            if (_selectedQueueItem != null)
+                BuildSelectedSkillSection(_selectedQueueItem, character);
+
             // ── Remap line ──
             if (character != null)
             {
                 AddThinDivider(Loc.Get("PlanEditor.Remap"));
 
-                int bonusRemaps = character.AvailableReMaps;
-                bool canRemapNow = bonusRemaps > 0
-                    || character.LastReMapTimed == DateTime.MinValue
-                    || DateTime.UtcNow >= character.LastReMapTimed.AddDays(365);
+                DateTime remapNow = DateTime.UtcNow;
+                RemapAvailability remapState = character.RemapAvailability;
+                int bonusRemaps = remapState.BonusRemaps;
+                bool canRemapNow = remapState.CanRemapAt(remapNow);
 
                 var remapLine = new StackPanel
                 {
@@ -1924,7 +2219,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 }
                 else
                 {
-                    int daysUntil = (int)(character.LastReMapTimed.AddDays(365) - DateTime.UtcNow).TotalDays;
+                    int daysUntil = remapState.DaysUntilTimedRemap(remapNow);
                     remapLine.Children.Add(new TextBlock
                     {
                         Text = $"\u23F0 {Loc.Get("PlanEditor.NextIn")} {daysUntil}d",
@@ -2022,7 +2317,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             {
                 SidebarContent.Children.Add(new TextBlock
                 {
-                    Text = "\u26A1 " + Loc.Get("Plan.Analyzing"),
+                    Text = Loc.Get("Plan.Analyzing"),
                     FontSize = FontScaleService.Body,
                     Foreground = GoldBrush,
                     Margin = new Thickness(0, 4, 0, 0),
@@ -2042,21 +2337,13 @@ namespace EveLens.Avalonia.Views.PlanEditor
                     EveAttribute.Willpower, EveAttribute.Intelligence, EveAttribute.Charisma
                 };
 
-                // Compact result line: ⚡ 47d → 38d  ✓ -9d 4h
+                // Compact result line: 47d -> 38d, -9d 4h
                 var resultLine = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 6,
                     Margin = new Thickness(0, 2, 0, 0),
                 };
-
-                resultLine.Children.Add(new TextBlock
-                {
-                    Text = "\u26A1",
-                    FontSize = FontScaleService.Subheading,
-                    Foreground = GoldBrush,
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
 
                 resultLine.Children.Add(new TextBlock
                 {
@@ -2310,9 +2597,16 @@ namespace EveLens.Avalonia.Views.PlanEditor
             }
 
             // ── State: Not yet run ──
+            // Once the plan carries remap points, "Optimize Plan" is the wrong verb:
+            // the work is done and the button becomes a review.
+            bool hasRemapPoints = _viewModel?.Plan?.Any(e => e.Remapping != null) == true;
             var optimizeBtn = new Button
             {
-                Content = "\u26A1 " + Loc.Get("PlanEditor.OptimizePlan"),
+                Content = hasRemapPoints
+                    ? Codicon.IconText(Codicon.Graph,
+                        Loc.Get("PlanEditor.ReviewOptimization"), FontScaleService.Body)
+                    : Codicon.IconText(Codicon.Wand,
+                        Loc.Get("PlanEditor.OptimizePlan"), FontScaleService.Body),
                 FontSize = FontScaleService.Body,
                 Padding = new Thickness(10, 5),
                 CornerRadius = new CornerRadius(12),
@@ -2645,11 +2939,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
         }
 
         private static string FormatTimeCompact(TimeSpan time)
-        {
-            if (time.TotalDays >= 1) return $"{(int)time.TotalDays}d {time.Hours}h";
-            if (time.TotalHours >= 1) return $"{(int)time.TotalHours}h {time.Minutes}m";
-            return $"{(int)time.TotalMinutes}m";
-        }
+            => TimeFormatHelper.Format(time, DurationStyle.Compact);
 
         private void OnRerunOptimization(object? sender, RoutedEventArgs e)
         {
@@ -2721,12 +3011,16 @@ namespace EveLens.Avalonia.Views.PlanEditor
 
             var stats = _viewModel.PlanStats;
             SkillCountText.Text = $"{_viewModel.EntryCount} {Loc.Get("PlanEditor.Skills")} \u00B7 {stats.UniqueSkillsCount} {Loc.Get("PlanEditor.Unique")}";
+            // The band's headline number: poster-sized through the scale service so
+            // the 80\u2013150% font setting still applies (no hardcoded sizes).
+            TrainingTimeText.FontSize = FontScaleService.Title * 1.25;
             TrainingTimeText.Text = FormatTime(stats.TrainingTime);
+            UpdateOptimizedBadge();
             TotalSpText.Text = FormatSP(stats.TotalSkillPoints);
 
             if (stats.TrainingTime > TimeSpan.Zero)
             {
-                var finishDate = DateTime.UtcNow + stats.TrainingTime;
+                var finishDate = PlanSchedule.CompletionDate(DateTime.UtcNow, stats.TrainingTime);
                 FinishDateText.Text = $"{Loc.Get("PlanEditor.Finishes")} {finishDate:yyyy-MM-dd}";
             }
             else
@@ -2739,7 +3033,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
             long missingSP = stats.TotalSkillPoints;
             if (missingSP > 0 && characterSP > 0)
             {
-                int spPerInjector = GetSpPerInjector(characterSP);
+                int spPerInjector = SkillInjectors.SkillPointsPerLargeInjector(characterSP);
                 int injectorCount = (int)Math.Ceiling((double)missingSP / spPerInjector);
                 double costBillions = injectorCount * 0.9;
                 InjectorText.Text = $"~{injectorCount} {Loc.Get("PlanEditor.Injectors")} (~{costBillions:F1}B {Loc.Get("Eve.ISK")})";
@@ -2750,13 +3044,73 @@ namespace EveLens.Avalonia.Views.PlanEditor
             }
         }
 
-        private static int GetSpPerInjector(long characterSP) => characterSP switch
+        private int _badgeVersion;
+
+        /// <summary>
+        /// The band's live optimization verdict: runs the remap DP off the UI thread
+        /// (debounced — every plan edit calls the stats refresh) and reports either
+        /// "Optimized" or "save X" — clickable straight into the optimizer.
+        /// </summary>
+        private async void UpdateOptimizedBadge()
         {
-            < 5_000_000 => 500_000,
-            < 50_000_000 => 400_000,
-            < 80_000_000 => 300_000,
-            _ => 150_000
-        };
+            int version = ++_badgeVersion;
+            try
+            {
+                if (_viewModel?.Plan == null || _viewModel.EntryCount == 0 ||
+                    _viewModel.Character is not Character character)
+                {
+                    OptimizedBadge.IsVisible = false;
+                    return;
+                }
+                await System.Threading.Tasks.Task.Delay(700);
+                if (version != _badgeVersion) return;
+
+                int budget = character.RemapAvailability.PlanningBudgetAt(DateTime.UtcNow);
+                BasePlan analysisPlan = _viewModel.DisplayPlan != null
+                    ? _viewModel.DisplayPlan : _viewModel.Plan;
+                // Judge the plan in the terms it was optimized FOR: an Omega
+                // what-if applied on an Alpha character is verdict-checked under
+                // Omega rates and labeled Omega.
+                AccountStatusMode? cloneOverride = null;
+                if (Enum.TryParse<AccountStatusMode>(
+                        _viewModel.Plan.OptimizedForClone, out var recorded))
+                    cloneOverride = recorded;
+                var proposal = await System.Threading.Tasks.Task.Run(() =>
+                    RemapPlanningService.ProposeAtAttributeBoundaries(
+                        analysisPlan, budget, cloneOverride: cloneOverride));
+                if (version != _badgeVersion) return;
+
+                // Name the clone the numbers were computed for -- As-is vs Alpha vs
+                // Omega changes every duration, and an unlabeled verdict left users
+                // unable to explain the difference.
+                string clone = cloneOverride?.ToString()
+                    ?? character.EffectiveCharacterStatus.ToString();
+                if (RemapAdvisor.IsWorthwhile(proposal.TimeSaved))
+                {
+                    OptimizedBadge.Content = string.Format(
+                        Loc.Get("PlanEditor.CouldSaveCloneFmt"),
+                        FormatTime(proposal.TimeSaved), clone);
+                    OptimizedBadge.Foreground = GoldBrush;
+                }
+                else
+                {
+                    OptimizedBadge.Content = "✓ " + string.Format(
+                        Loc.Get("PlanEditor.OptimizedCloneFmt"), clone);
+                    OptimizedBadge.Foreground =
+                        (IBrush)Application.Current!.FindResource("EveSuccessGreenBrush")!;
+                }
+                OptimizedBadge.IsVisible = true;
+            }
+            catch (Exception ex)
+            {
+                AppServices.TraceService?.Trace($"PlanEditor: badge check failed: {ex.Message}");
+                if (version == _badgeVersion)
+                    OptimizedBadge.IsVisible = false;
+            }
+        }
+
+        private void OnOptimizedBadgeClick(object? sender, RoutedEventArgs e) =>
+            OpenOptimizeWindow();
 
         private static string FormatSP(long sp)
         {
@@ -2801,7 +3155,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
 
         private void OnAddSkills(object? sender, RoutedEventArgs e)
         {
-            if (this.VisualRoot is PlanEditorWindow window)
+            if (PlanEditorWindow.For(this) is { } window)
             {
                 window.SwitchToSkillBrowser();
             }
@@ -2902,57 +3256,55 @@ namespace EveLens.Avalonia.Views.PlanEditor
             Refresh();
         }
 
+        private void OnGroupByPriority(object? sender, RoutedEventArgs e)
+        {
+            if (_viewModel == null) return;
+
+            // The VM setter syncs the plan's saved sorting preferences and rebuilds
+            // the display plan; RefreshQueueList picks the state up from the VM.
+            _viewModel.GroupByPriority = !_viewModel.GroupByPriority;
+            Refresh();
+        }
+
         private async void CopyPlanToClipboard()
         {
-            if (_viewModel?.Plan == null) return;
-
-            // Game-compatible format: "Skill Name N" per line (numeric levels)
-            var sb = new System.Text.StringBuilder();
-            foreach (var entry in _viewModel.Plan)
+            try
             {
-                sb.AppendLine($"{entry.Skill.Name} {entry.Level}");
-            }
+                if (_viewModel?.Plan == null) return;
 
-            if (AppServices.ClipboardService != null)
-                await AppServices.ClipboardService.SetTextAsync(sb.ToString());
+                if (AppServices.ClipboardService != null)
+                    await AppServices.ClipboardService.SetTextAsync(_viewModel.ExportAsGameText());
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Copy failed: {ex.Message}");
+            }
         }
 
         #endregion
 
         #region Context Menu Actions
 
-        private void OnMoveToTopItem(PlanEntryDisplayItem item)
+        private void OnChangePriorityItem(PlanEntryDisplayItem item, int newPriority)
         {
             if (_viewModel?.Plan == null) return;
 
             var plan = _viewModel.Plan;
             var entry = plan.FirstOrDefault(pe =>
                 pe.Skill == item.Entry.Skill && pe.Level == item.Entry.Level);
-            if (entry != null)
-            {
-                entry.Priority = 1;
-                _viewModel.UpdateDisplayPlan();
-                Refresh();
-                BuildSidebarContent();
-                UpdateParentStatusBar();
-            }
-        }
+            if (entry == null || entry.Priority == newPriority) return;
 
-        private void OnChangePriorityItem(PlanEntryDisplayItem item)
-        {
-            if (_viewModel?.Plan == null) return;
+            // The model validates consistency: a prerequisite may never sit at lower
+            // priority than a skill that depends on it. When the plain set would break
+            // that, fall through to the fixing variant, which pulls the prerequisites
+            // along -- that's what raising a skill's priority MEANS.
+            if (!_viewModel.TrySetPriority(new[] { entry }, newPriority))
+                _viewModel.SetPriority(new[] { entry }, newPriority);
 
-            int newPriority = (item.Entry.Priority % 5) + 1;
-
-            var plan = _viewModel.Plan;
-            var entry = plan.FirstOrDefault(pe =>
-                pe.Skill == item.Entry.Skill && pe.Level == item.Entry.Level);
-            if (entry != null)
-            {
-                entry.Priority = newPriority;
-                _viewModel.UpdateDisplayPlan();
-                Refresh();
-            }
+            _viewModel.UpdateDisplayPlan();
+            Refresh();
+            BuildSidebarContent();
+            UpdateParentStatusBar();
         }
 
         private void RemoveItem(PlanEntryDisplayItem item)
@@ -3135,17 +3487,12 @@ namespace EveLens.Avalonia.Views.PlanEditor
 
         private void UpdateParentStatusBar()
         {
-            if (this.VisualRoot is PlanEditorWindow window)
+            if (PlanEditorWindow.For(this) is { } window)
                 window.UpdateStatusBar();
         }
 
         private static string FormatTime(TimeSpan time)
-        {
-            if (time <= TimeSpan.Zero) return Loc.Get("PlanEditor.Done");
-            if (time.TotalDays >= 1) return $"{(int)time.TotalDays}d {time.Hours}h {time.Minutes}m";
-            if (time.TotalHours >= 1) return $"{(int)time.TotalHours}h {time.Minutes}m";
-            return $"{(int)time.TotalMinutes}m";
-        }
+            => TimeFormatHelper.Format(time, DurationStyle.Full, Loc.Get("PlanEditor.Done"));
 
         private static string RomanNumeral(int level) => level switch
         {

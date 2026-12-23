@@ -1,0 +1,15 @@
+# Repository policy, tests, packaging and build inputs need maintainer review.
+/.github/ @aliacollins
+/scripts/ @aliacollins
+/installer/ @aliacollins
+/tests/ @aliacollins
+*.csproj @aliacollins
+*.props @aliacollins
+*.targets @aliacollins
+*.sln @aliacollins
+*.lock.json @aliacollins
+package*.json @aliacollins
+/nuget.config @aliacollins
+/global.json @aliacollins
+/.gitattributes @aliacollins
+/.gitignore @aliacollins

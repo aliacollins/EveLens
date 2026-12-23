@@ -39,11 +39,29 @@ namespace EveLens.Avalonia.Views.Dialogs
         {
             InitializeComponent();
 
+            _suppressPerAccount = true;
+            PerAccountCombo.SelectedIndex = Math.Clamp(
+                Settings.UI.SkillFarm.CharactersPerAccount, 1, 3) - 1;
+            _suppressPerAccount = false;
+
             _vm.Refresh();
             RebuildUI();
 
             // Fetch prices from ESI async, then rebuild when they arrive
             FetchPricesAndRebuild();
+        }
+
+        private bool _suppressPerAccount;
+
+        /// <summary>Omega is per account (issue #124): the divisor drives the monthly
+        /// cost, so a change re-runs the economics immediately and persists.</summary>
+        private void OnPerAccountChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPerAccount || PerAccountCombo.SelectedIndex < 0)
+                return;
+            Settings.UI.SkillFarm.CharactersPerAccount = PerAccountCombo.SelectedIndex + 1;
+            Settings.Save();
+            RebuildUI();
         }
 
         private async void FetchPricesAndRebuild()
@@ -117,11 +135,6 @@ namespace EveLens.Avalonia.Views.Dialogs
             double extractorCost = totalInj * _vm.ExtractorPrice;
             double injectorRevenue = totalInj * _vm.InjectorPrice;
             double netProfit = _vm.TotalRevenueToday;
-            double profitPerExtract = _vm.InjectorPrice > 0
-                ? _vm.InjectorPrice - _vm.ExtractorPrice
-                    - (_vm.InjectorPrice * 0.02) // ~2% tax at Accounting V
-                : 0;
-
             SummaryPanel.Children.Add(BuildStatCard(
                 $"{totalInj}", "Injectors",
                 $"{_vm.ReadyCount} ready \u00B7 {_vm.PausedCount} paused",
@@ -143,6 +156,13 @@ namespace EveLens.Avalonia.Views.Dialogs
             var bestSeller = _vm.Entries
                 .OrderBy(e => e.SalesTaxPercent)
                 .FirstOrDefault();
+
+            double bestSellerTaxRate = bestSeller != null
+                ? bestSeller.SalesTaxPercent / 100.0
+                : MarketTax.SalesTaxRate(0);
+            double profitPerExtract = _vm.InjectorPrice > 0
+                ? _vm.InjectorPrice * (1 - bestSellerTaxRate) - _vm.ExtractorPrice
+                : 0;
 
             string netDetail = "after tax";
             double displayNet = netProfit;
@@ -169,49 +189,55 @@ namespace EveLens.Avalonia.Views.Dialogs
                 $"PLEX: {FormatIsk(_vm.PlexPrice)}",
                 FindBrush("EveAccentPrimaryBrush")));
 
-            // ── MONTHLY ECONOMICS ──
-            // Calculate ongoing monthly costs and revenue based on actual SP/hr
-            int farmAccounts = _vm.TotalCharacters;
+            int farmCharacters = _vm.TotalCharacters;
+            var farmByGuid = Settings.UI.SkillFarm.FarmCharacters
+                .GroupBy(f => f.CharacterGuid)
+                .ToDictionary(g => g.Key, g => g.First().AccountLabel ?? "");
             double totalSpPerHour = _vm.Entries.Sum(e => e.SpPerHour);
-
-            // If all paused, estimate potential with +5 implants (2700 SP/hr per char)
-            bool allPaused = totalSpPerHour == 0 && farmAccounts > 0;
-            double estimatedSpPerHour = allPaused ? farmAccounts * 2700.0 : totalSpPerHour;
-            double monthlySpTotal = estimatedSpPerHour * 24 * 30;
-            double monthlyExtractions = monthlySpTotal / 500_000;
-            double omegaCostPerMonth = farmAccounts * 500.0 * _vm.PlexPrice;
-
-            double bestTaxRateForMonthly = bestSeller != null
-                ? bestSeller.SalesTaxPercent / 100.0 : 0.075;
-            double monthlyRevenue = monthlyExtractions * _vm.InjectorPrice * (1 - bestTaxRateForMonthly);
-            double monthlyExtractorCost = monthlyExtractions * _vm.ExtractorPrice;
-            double monthlyNet = monthlyRevenue - monthlyExtractorCost - omegaCostPerMonth;
-            double omegaSavings = omegaCostPerMonth > 0
-                ? (monthlyRevenue - monthlyExtractorCost) : 0;
-
-            if (_vm.PricesLoaded && farmAccounts > 0)
+            SkillFarmMonthly monthly = SkillFarmEconomics.Monthly(new SkillFarmMonthlyInput
             {
+                FarmCharacters = farmCharacters,
+                AccountLabels = _vm.Entries
+                    .Select(en => farmByGuid.TryGetValue(en.Character.Guid, out var l) ? l : "")
+                    .ToList(),
+                CharactersPerAccount = Settings.UI.SkillFarm.CharactersPerAccount,
+                SkillPointsPerHour = totalSpPerHour,
+                PlexPrice = _vm.PlexPrice,
+                InjectorPrice = _vm.InjectorPrice,
+                ExtractorPrice = _vm.ExtractorPrice,
+                SalesTaxRate = bestSellerTaxRate,
+            });
+
+            if (_vm.PricesLoaded && farmCharacters > 0)
+            {
+                var invariant = System.Globalization.CultureInfo.InvariantCulture;
+                string omegaPlex = SkillFarmEconomics.OmegaPlexPerMonth.ToString("N0", invariant);
+                string mctPlex = SkillFarmEconomics.MctPlexPerMonth.ToString("N0", invariant);
+                string maxRate = SkillFarmEconomics.MaxSkillPointsPerHour.ToString("N0", invariant);
+
                 SummaryPanel.Children.Add(BuildStatCard(
-                    $"{monthlyExtractions:N0}/mo",
+                    $"{monthly.Extractions:N0}/mo",
                     "Monthly Injectors",
-                    allPaused
-                        ? $"estimated at 2,700 SP/hr each"
+                    monthly.IsEstimated
+                        ? $"estimated at {maxRate} SP/hr each"
                         : $"{totalSpPerHour:N0} SP/hr total",
                     FindBrush("EveAccentPrimaryBrush")));
 
                 SummaryPanel.Children.Add(BuildStatCard(
-                    FormatIsk(omegaCostPerMonth),
-                    "Monthly Omega",
-                    $"{farmAccounts} × 500 PLEX",
+                    FormatIsk(monthly.SubscriptionCost),
+                    "Monthly Omega + MCT",
+                    monthly.MctSlots > 0
+                        ? $"{monthly.FarmAccounts} acct × {omegaPlex} + {monthly.MctSlots} MCT × {mctPlex} PLEX"
+                        : $"{monthly.FarmAccounts} acct × {omegaPlex} PLEX",
                     FindBrush("EveErrorRedBrush")));
 
                 SummaryPanel.Children.Add(BuildStatCard(
-                    FormatIsk(monthlyNet),
-                    monthlyNet >= 0 ? "Monthly Profit" : "Monthly Cost",
-                    monthlyNet < 0
-                        ? $"saves {FormatIsk(omegaSavings)} vs full price"
+                    FormatIsk(monthly.Net),
+                    monthly.Net >= 0 ? "Monthly Profit" : "Monthly Cost",
+                    monthly.Net < 0
+                        ? $"saves {FormatIsk(monthly.SubscriptionSavings)} vs full price"
                         : "after Omega + extractors",
-                    monthlyNet >= 0
+                    monthly.Net >= 0
                         ? FindBrush("EveSuccessGreenBrush")
                         : FindBrush("EveWarningYellowBrush")));
             }
@@ -430,6 +456,7 @@ namespace EveLens.Avalonia.Views.Dialogs
             AddToGrid(grid, "Impl", 8, HorizontalAlignment.Center, true);
             AddToGrid(grid, "Tax", 9, HorizontalAlignment.Right, true);
             AddSortableHeader(grid, "Status", 10, HorizontalAlignment.Right);
+            AddToGrid(grid, "Acct", 11, HorizontalAlignment.Center, true);
 
             return new Border
             {
@@ -520,7 +547,7 @@ namespace EveLens.Avalonia.Views.Dialogs
             string baseText = entry.ExtractionThreshold >= 1_000_000
                 ? $"{entry.ExtractionThreshold / 1_000_000.0:N1}M"
                 : $"{entry.ExtractionThreshold / 1_000.0:N0}K";
-            bool isCustomBase = entry.ExtractionThreshold > 5_000_000;
+            bool isCustomBase = entry.ExtractionThreshold > SkillInjectors.MinimumSkillPointsToExtract;
             var baseBtn = new Button
             {
                 Content = baseText,
@@ -588,6 +615,36 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             AddCell(grid, entry.StatusText, 10, statusColor);
 
+            // Account label (issue #124): characters sharing a label share ONE Omega.
+            // Free text because ESI is character-scoped and cannot name accounts.
+            var farmSetting = Settings.UI.SkillFarm.FarmCharacters
+                .FirstOrDefault(f => f.CharacterGuid == entry.Character.Guid);
+            var accountBox = new TextBox
+            {
+                Text = farmSetting?.AccountLabel ?? string.Empty,
+                Watermark = "—",
+                FontSize = FontScaleService.Small,
+                MinWidth = 0,
+                Padding = new Thickness(4, 1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0),
+            };
+            ToolTip.SetTip(accountBox,
+                "Account this character lives on — same label shares one Omega");
+            accountBox.LostFocus += (_, _) =>
+            {
+                if (farmSetting == null)
+                    return;
+                string label = (accountBox.Text ?? string.Empty).Trim();
+                if (label == farmSetting.AccountLabel)
+                    return;
+                farmSetting.AccountLabel = label;
+                Settings.Save();
+                BuildSummaryCards();   // the economics changed; the table did not
+            };
+            Grid.SetColumn(accountBox, 11);
+            grid.Children.Add(accountBox);
+
             LoadPortraitAsync(portraitImage, entry.Character.CharacterID);
 
             return new Border
@@ -605,7 +662,7 @@ namespace EveLens.Avalonia.Views.Dialogs
         {
             return new Grid
             {
-                ColumnDefinitions = ColumnDefinitions.Parse("3*,1.2*,0.8*,0.8*,1.2*,1.2*,1.2*,0.8*,0.6*,0.6*,1.2*"),
+                ColumnDefinitions = ColumnDefinitions.Parse("3*,1.2*,0.8*,0.8*,1.2*,1.2*,1.2*,0.8*,0.6*,0.6*,1.2*,0.9*"),
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
         }
@@ -681,7 +738,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                 foreach (var character in available.OrderByDescending(c => c.SkillPoints))
                 {
                     var capturedChar = character;
-                    bool extractable = character.SkillPoints >= 5_000_000; // CCP hard minimum
+                    bool extractable = character.SkillPoints >= SkillInjectors.MinimumSkillPointsToExtract;
                     string spText = character.SkillPoints >= 1_000_000
                         ? $"{character.SkillPoints / 1_000_000.0:N1}M SP"
                         : $"{character.SkillPoints / 1_000.0:N0}K SP";
