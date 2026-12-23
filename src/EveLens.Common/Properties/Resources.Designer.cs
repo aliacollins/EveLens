@@ -470,7 +470,7 @@ namespace EveLens.Common.Properties {
                 return ResourceManager.GetString("ErrorResearchPoints", resourceCulture);
             }
         }
-        
+
         /// <summary>
         ///   Looks up a localized string similar to Error querying the current ship of {0}..
         /// </summary>

@@ -79,7 +79,7 @@ namespace EveLens.Avalonia.Views.Dialogs
         {
             try
             {
-                var fvi = AppServices.FileVersionInfo;
+                var fvi = AppServices.AppVersion;
                 string version = AppServices.IsDebugBuild
                     ? $"{fvi.FileVersion} (Debug)"
                     : fvi.ProductVersion ?? fvi.FileVersion ?? "Unknown";
@@ -392,6 +392,37 @@ namespace EveLens.Avalonia.Views.Dialogs
                 attrStack.Children.Add(line);
             }
             stack.Children.Add(attrStack);
+
+            AddSectionHeader(stack, "OPEN SOURCE CREDITS");
+            var creditsStack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 16) };
+            var credits = new (string name, string desc, string url)[]
+            {
+                (".NET", "Runtime and base libraries (MIT).", "https://github.com/dotnet/runtime"),
+                ("Avalonia UI", "Cross-platform UI framework (MIT).", "https://github.com/AvaloniaUI/Avalonia"),
+                ("SkiaSharp", "Image rendering (MIT).", "https://github.com/mono/SkiaSharp"),
+                ("Velopack", "Installer and auto-updates (MIT).", "https://github.com/velopack/velopack"),
+                (".NET Community Toolkit", "MVVM infrastructure (MIT).", "https://github.com/CommunityToolkit/dotnet"),
+                ("DesktopNotifications", "Native desktop notifications (MIT).", "https://github.com/pr8x/DesktopNotifications"),
+                ("MailKit", "Email notifications (MIT).", "https://github.com/jstedfast/MailKit"),
+                ("YamlDotNet", "YAML parsing (MIT).", "https://github.com/aaubry/YamlDotNet"),
+                ("Google APIs Client Library", "Google Calendar and Drive integration (Apache 2.0).",
+                 "https://github.com/googleapis/google-api-dotnet-client"),
+            };
+            foreach (var (name, desc, url) in credits)
+            {
+                var credit = new StackPanel { Spacing = 1, Margin = new Thickness(0, 4, 0, 0) };
+                AddLinkButton(credit, name, url);
+                credit.Children.Add(new TextBlock
+                {
+                    Text = desc, FontSize = FontScaleService.Body,
+                    Foreground = _textSecondaryBrush, TextWrapping = TextWrapping.Wrap,
+                    LineHeight = 18,
+                });
+                creditsStack.Children.Add(credit);
+            }
+            AddLinkButton(creditsStack, "Full acknowledgements",
+                BuildInfo.Repository + "/blob/main/ACKNOWLEDGEMENTS.md");
+            stack.Children.Add(creditsStack);
 
             // Copyright
             stack.Children.Add(new TextBlock

@@ -2,22 +2,31 @@
 # Builds the macOS .app bundle inside WSL (Unix permissions preserved).
 # Usage: make-macapp.sh <channel> <version>
 # Invoked by release.ps1 -- this file is source, NOT a generated artifact.
-set -e
+set -euo pipefail
 
 CHANNEL="${1:?usage: make-macapp.sh <channel> <version>}"
 VERSION="${2:?usage: make-macapp.sh <channel> <version>}"
 
-PUBLISH_DIR="/mnt/d/evemon-main/publish/osx-arm64"
-RELEASES_DIR="/mnt/d/evemon-main/releases"
-ICONS_DIR="/mnt/d/evemon-main/installer/icons"
-
-APP_DIR="/tmp/EveLens.app"
-rm -rf "$APP_DIR"
+[[ "$CHANNEL" =~ ^(alpha|beta|stable)$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || exit 2
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+PUBLISH_DIR="$ROOT/publish/osx-arm64"
+ICONS_DIR="$ROOT/installer/icons"
+WORK="$(mktemp -d /tmp/evelens-mac.XXXXXXXXXX)"
+trap 'rm -rf -- "$WORK"' EXIT
+APP_DIR="$WORK/EveLens.app"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
-# Copy published files preserving structure
-cp -r "$PUBLISH_DIR"/* "$APP_DIR/Contents/MacOS/"
+# Apple-conformant layout: Contents/MacOS holds ONLY executable code (the
+# single-file apphost + native dylibs) so the bundle can be code-signed and
+# notarized -- non-Mach-O files inside MacOS/ fall under Apple's "nested code"
+# resource rules and break the signature seal. Everything else (datafiles,
+# changelog) lives in Contents/Resources, where EveLens's resource resolution
+# (Datafile.InstallResourceDirectories) knows to look.
+cp "$PUBLISH_DIR/EveLens" "$APP_DIR/Contents/MacOS/"
+cp "$PUBLISH_DIR"/*.dylib "$APP_DIR/Contents/MacOS/"
+cp -r "$PUBLISH_DIR/Resources/." "$APP_DIR/Contents/Resources/"
+cp "$ROOT/CHANGELOG.md" "$APP_DIR/Contents/Resources/"
 
 # Set executable permission on the main binary
 chmod +x "$APP_DIR/Contents/MacOS/EveLens"
@@ -53,8 +62,8 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
-# Zip with Unix permissions preserved (use cd to get clean paths)
-cd /tmp
-zip -r -y "$RELEASES_DIR/EveLens-${CHANNEL}-osx-arm64.app.zip" EveLens.app
-rm -rf "$APP_DIR"
-echo "=== macOS .app bundle created ==="
+# Signing and packaging run from Windows after staging.
+OUT_DIR="$ROOT/publish/macapp"
+mkdir "$OUT_DIR"
+cp -r "$APP_DIR" "$OUT_DIR/EveLens.app"
+echo "=== macOS .app bundle created at $OUT_DIR/EveLens.app ==="

@@ -182,6 +182,10 @@ namespace EveLens.Avalonia
             timer.Start();
             AppServices.TraceService?.Trace("Avalonia.App.Bootstrap - tick timer started", printMethod: false);
 
+            // Phase 9b: Remove files left on disk by the SKINR viewer
+            _ = Task.Run(() => new SkinrLeftoverCleanup(
+                AppServices.ApplicationPaths.DataDirectory, AppServices.TraceService).Run());
+
             // Phase 10: Create and show main window.
             // Quiet autostart: the desktop lifetime auto-shows MainWindow right after this
             // method returns, so we defer the assignment to a posted job (which runs after
@@ -228,6 +232,10 @@ namespace EveLens.Avalonia
                     try
                     {
                         AppServices.TraceService?.Trace("Startup dialogs: begin", printMethod: false);
+                        // Broken install outranks everything: while translocated, no
+                        // update can ever install, so offer the repair before any
+                        // other dialog gets a word in.
+                        await ShowMacInstallRepairIfNeededAsync();
                         await ShowWhatsNewIfNeededAsync();
                         // One-time auto-update opt-in ask (Discussion #100) — after What's New
                         // closes; the stored answer prevents any repeat ask.
@@ -279,7 +287,7 @@ namespace EveLens.Avalonia
 
         private async Task ShowWhatsNewIfNeededAsync()
         {
-            var currentVersion = AppServices.FileVersionInfo?.ProductVersion ?? "";
+            var currentVersion = AppServices.AppVersion.ProductVersion ?? "";
             AppServices.TraceService?.Trace(
                 $"WhatsNew: version='{currentVersion}' lastShown='{Settings.Updates.LastShownWhatsNewVersion}'",
                 printMethod: false);
@@ -304,6 +312,23 @@ namespace EveLens.Avalonia
                 await window.ShowDialog(mainWindow);
             else
                 window.Show();
+        }
+
+        private async Task ShowMacInstallRepairIfNeededAsync()
+        {
+            // Gatekeeper App Translocation: the app is running from a read-only mirror
+            // and can never update itself. The check is pure (path inspection), so it
+            // is safely false on every other platform and on healthy mac installs.
+            if (!AppServices.MacInstall.IsTranslocated)
+                return;
+
+            AppServices.TraceService?.Trace(
+                "MacInstall: running translocated — offering repair", printMethod: false);
+            var window = new Views.Dialogs.MacInstallRepairWindow();
+            var mainWindow = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+            if (mainWindow != null && mainWindow.IsVisible)
+                await window.ShowDialog(mainWindow);
+            // No visible owner (quiet start) — defer to the next normal launch.
         }
 
         private async Task ShowAutoUpdateOptInIfNeededAsync()
@@ -484,7 +509,7 @@ namespace EveLens.Avalonia
 
             var trainingChars = characters
                 .OfType<CCPCharacter>()
-                .Where(c => c.IsTraining && c.CurrentlyTrainingSkill != null)
+                .Where(c => c.ActiveTraining != null)
                 .ToList();
 
             if (trainingChars.Count == 0)

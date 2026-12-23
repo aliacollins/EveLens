@@ -94,23 +94,29 @@ namespace EveLens.Common.ViewModels
         /// <summary>
         /// Tries to set the priority of the given entries. Returns false if a conflict arises.
         /// </summary>
+        /// <remarks>
+        /// The model API rebuilds the plan from the enumeration it's handed, so it must be
+        /// given the plan's OWN order — passing the sorted display plan (the WinForms-era
+        /// convention) would silently persist a transient sort into the manual order.
+        /// </remarks>
         public bool TrySetPriority(IEnumerable<PlanEntry> entries, int priority)
         {
-            if (_plan == null || _displayPlan == null || entries == null)
+            if (_plan == null || entries == null)
                 return false;
 
-            return _plan.TrySetPriority(_displayPlan, entries, priority);
+            return _plan.TrySetPriority(new PlanScratchpad(_plan.Character, _plan), entries, priority);
         }
 
         /// <summary>
-        /// Sets the priority of the given entries, fixing conflicts automatically.
+        /// Sets the priority of the given entries, fixing conflicts automatically
+        /// (prerequisites are pulled along so the plan stays consistent).
         /// </summary>
         public void SetPriority(IEnumerable<PlanEntry> entries, int priority)
         {
-            if (_plan == null || _displayPlan == null || entries == null)
+            if (_plan == null || entries == null)
                 return;
 
-            _plan.SetPriority(_displayPlan, entries, priority);
+            _plan.SetPriority(_plan.ToList(), entries, priority);
         }
 
         /// <summary>
@@ -156,6 +162,15 @@ namespace EveLens.Common.ViewModels
         #region Export and Plan Creation
 
         /// <summary>
+        /// Builds the game-compatible clipboard text for the whole plan, in the order shown
+        /// in the editor. Returns an empty string when no plan is loaded.
+        /// </summary>
+        public string ExportAsGameText()
+        {
+            return _plan == null ? string.Empty : PlanGameTextExporter.Export(_plan);
+        }
+
+        /// <summary>
         /// Exports the given entries as text using the specified export settings.
         /// </summary>
         public string ExportSelectedAsText(IEnumerable<PlanEntry> entries, PlanExportSettings settings)
@@ -170,6 +185,19 @@ namespace EveLens.Common.ViewModels
             Plan exportPlan = new Plan(character);
             IPlanOperation operation = exportPlan.TryAddSet(entries, "Exported from " + _plan.Name);
             operation.Perform();
+
+            // The export is ordered by the export plan's own sorting preferences and entry
+            // priorities, so both are copied from the source plan.
+            exportPlan.SortingPreferences.Criteria = _plan.SortingPreferences.Criteria;
+            exportPlan.SortingPreferences.Order = _plan.SortingPreferences.Order;
+            exportPlan.SortingPreferences.GroupByPriority = _plan.SortingPreferences.GroupByPriority;
+            exportPlan.ChosenImplantSet = _plan.ChosenImplantSet;
+            foreach (PlanEntry exported in exportPlan)
+            {
+                PlanEntry? source = _plan.GetEntry(exported.Skill, exported.Level);
+                if (source != null)
+                    exported.Priority = source.Priority;
+            }
 
             return PlanIOHelper.ExportAsText(exportPlan, settings);
         }

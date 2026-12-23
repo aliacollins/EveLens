@@ -1,0 +1,35 @@
+name: Contribution policy
+
+# Evaluate only Git metadata with policy from the base commit. Never run the
+# contributor's build, workflow, scripts, tests or Git hooks in this job.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  scope:
+    if: github.event.pull_request.head.repo.id != github.event.repository.id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check external contribution paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          cd "$(mktemp -d)"
+          git init --bare --quiet
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git config remote.origin.promisor true
+          git config remote.origin.partialclonefilter blob:none
+          git -c fetch.fsckObjects=true fetch --no-tags --no-recurse-submodules --filter=blob:none origin \
+            "$BASE" "refs/pull/$PR_NUMBER/head:refs/review/proposal"
+          test "$(git rev-parse refs/review/proposal)" = "$HEAD_SHA"
+          git show "$BASE:scripts/check-contribution.py" > "$RUNNER_TEMP/check-contribution.py"
+          python3 -I -S "$RUNNER_TEMP/check-contribution.py" "$BASE" "$HEAD_SHA"

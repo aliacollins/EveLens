@@ -613,15 +613,9 @@ namespace EveLens.Avalonia.Views
             {
                 parts.Add($"{trainingLabel}: {PrivacyHelper.Mask}");
             }
-            else if (character is CCPCharacter ccp && ccp.IsTraining && ccp.CurrentlyTrainingSkill != null)
+            else if (character.ActiveTraining is { } skill)
             {
-                var skill = ccp.CurrentlyTrainingSkill;
-                var remaining = skill.RemainingTime;
-                string timeStr = remaining.TotalHours >= 24
-                    ? $"{(int)remaining.TotalDays}d {remaining.Hours}h"
-                    : remaining.TotalHours >= 1
-                        ? $"{(int)remaining.TotalHours}h {remaining.Minutes}m"
-                        : $"{remaining.Minutes}m {remaining.Seconds}s";
+                string timeStr = TimeFormatHelper.Format(skill.RemainingTime, DurationStyle.CompactSeconds);
                 parts.Add($"{trainingLabel}: {skill.SkillName} {skill.Level} ({timeStr})");
             }
             else
@@ -797,7 +791,7 @@ namespace EveLens.Avalonia.Views
                 {
                     var svc = AppServices.VelopackUpdate;
                     bool installed = svc?.IsInstalled ?? false;
-                    string version = svc?.CurrentVersion ?? AppServices.FileVersionInfo.FileVersion ?? "dev";
+                    string version = svc?.CurrentVersion ?? AppServices.AppVersion.FileVersion ?? "dev";
                     string channel = svc?.Channel ?? "unknown";
                     string checkInterval = svc?.CheckInterval.TotalHours.ToString("0.#") + "h";
 
@@ -2053,54 +2047,17 @@ namespace EveLens.Avalonia.Views
             try
             {
                 string currentVersion = AppServices.VelopackUpdate?.CurrentVersion
-                    ?? AppServices.FileVersionInfo.FileVersion ?? "Unknown";
+                    ?? AppServices.AppVersion.FileVersion ?? "Unknown";
 
-                bool hasUpdate;
-                string pendingVersionFromGitHub = "";
-                string releaseUrl = "";
-
-                // Velopack handles Windows updates. For macOS/Linux, check GitHub API.
-                if (AppServices.VelopackUpdate?.IsInstalled == true)
-                {
-                    hasUpdate = await (AppServices.VelopackUpdate?.CheckNowAsync() ?? Task.FromResult(false));
-                }
-                else
-                {
-                    // Cross-platform: check GitHub releases API
-                    try
-                    {
-                        using var http = new System.Net.Http.HttpClient();
-                        http.DefaultRequestHeaders.UserAgent.ParseAdd("EveLens");
-                        var json = await http.GetStringAsync("https://api.github.com/repos/aliacollins/EveLens/releases");
-                        // Find first release matching our channel (or any if stable)
-                        string channel = currentVersion.Contains("-beta") ? "beta"
-                            : currentVersion.Contains("-alpha") ? "alpha" : "stable";
-
-                        foreach (System.Text.Json.JsonElement release in System.Text.Json.JsonDocument.Parse(json).RootElement.EnumerateArray())
-                        {
-                            string tag = release.GetProperty("tag_name").GetString() ?? "";
-                            bool prerelease = release.GetProperty("prerelease").GetBoolean();
-
-                            // For beta channel, check all prereleases. For stable, skip prereleases.
-                            if (channel == "stable" && prerelease) continue;
-                            if (channel == "beta" && !tag.Contains("beta")) continue;
-                            if (channel == "alpha" && !tag.Contains("alpha") && !tag.Contains("beta")) continue;
-
-                            string latestVer = tag.TrimStart('v');
-                            if (string.Compare(latestVer, currentVersion, StringComparison.OrdinalIgnoreCase) > 0)
-                            {
-                                pendingVersionFromGitHub = latestVer;
-                                releaseUrl = release.GetProperty("html_url").GetString() ?? "";
-                            }
-                            break;
-                        }
-                        hasUpdate = !string.IsNullOrEmpty(pendingVersionFromGitHub);
-                    }
-                    catch
-                    {
-                        hasUpdate = false;
-                    }
-                }
+                // One path for every platform: the service handles Velopack when
+                // installed through it, and the GitHub Releases fallback on the
+                // hand-packaged macOS/Linux builds (proper numeric version
+                // comparison lives there too — the old inline string compare
+                // ordered beta.10 before beta.4).
+                bool hasUpdate = await (AppServices.VelopackUpdate?.CheckNowAsync()
+                    ?? Task.FromResult(false));
+                string pendingVersionFromGitHub = AppServices.VelopackUpdate?.PendingVersion ?? "";
+                string releaseUrl = AppServices.VelopackUpdate?.PendingUrl ?? "";
 
                 if (hasUpdate)
                 {
@@ -2146,17 +2103,25 @@ namespace EveLens.Avalonia.Views
                             downloadBtn.IsEnabled = false;
                             downloadBtn.Content = "Downloading...";
                             bool downloaded = await (AppServices.VelopackUpdate?.DownloadUpdateAsync() ?? Task.FromResult(false));
-                            if (downloaded)
-                                AppServices.VelopackUpdate?.ApplyAndRestart();
-                            else
-                            {
-                                downloadBtn.Content = "Download & Restart";
-                                downloadBtn.IsEnabled = true;
-                            }
+
+                            // On success Velopack replaces the app and exits the
+                            // process, so nothing below this runs. Anything that does
+                            // run is a failure the user deserves to see — silently
+                            // resetting the button is how an update that never
+                            // installed looked identical to one that did.
+                            bool applied = downloaded &&
+                                (AppServices.VelopackUpdate?.ApplyAndRestart() ?? false);
+
+                            if (!downloaded || !applied)
+                                ShowUpdateFailure(updateDialog, downloaded);
+
+                            downloadBtn.Content = "Download & Restart";
+                            downloadBtn.IsEnabled = true;
                         }
                         catch (Exception ex)
                         {
-                            Debug.WriteLine($"Download error: {ex}");
+                            AppServices.TraceService?.Trace($"Update install error: {ex}");
+                            ShowUpdateFailure(updateDialog, downloaded: false);
                             downloadBtn.Content = "Download & Restart";
                             downloadBtn.IsEnabled = true;
                         }
@@ -2248,6 +2213,102 @@ namespace EveLens.Avalonia.Views
             catch (Exception ex)
             {
                 Debug.WriteLine($"Error checking for updates: {ex}");
+            }
+        }
+
+        /// <summary>
+        /// Tells the user an update could not be installed, and why. An update that
+        /// fails must never look like one that succeeded: before this, a failed
+        /// download or a refused install just reset the button, leaving the app on the
+        /// old version with no explanation anywhere the user could reach.
+        /// </summary>
+        private async void ShowUpdateFailure(Window owner, bool downloaded)
+        {
+            try
+            {
+                string reason = AppServices.VelopackUpdate?.LastError
+                    ?? "The update could not be installed.";
+                string stage = downloaded
+                    ? "EveLens downloaded the update but could not install it."
+                    : "EveLens could not download the update.";
+
+                var panel = new StackPanel { Margin = new Thickness(20), Spacing = 10 };
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "Update not installed",
+                    FontSize = FontScaleService.Subheading,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = FindStripBrush("EveErrorRedBrush", Brushes.IndianRed),
+                });
+                panel.Children.Add(new TextBlock
+                {
+                    Text = $"{stage} You are still running the previous version.",
+                    FontSize = FontScaleService.Body,
+                    TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+                    Foreground = FindStripBrush("EveTextPrimaryBrush", Brushes.White),
+                });
+                panel.Children.Add(new TextBlock
+                {
+                    Text = reason,
+                    FontSize = FontScaleService.Body,
+                    TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+                    Foreground = FindStripBrush("EveTextSecondaryBrush", Brushes.Gray),
+                });
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "You can always install the latest version by hand from the "
+                         + "releases page. If this keeps happening, please report it — "
+                         + "the details are in the EveLens trace log.",
+                    FontSize = FontScaleService.Body,
+                    TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+                    Foreground = FindStripBrush("EveTextDisabledBrush", Brushes.DimGray),
+                });
+
+                var releasesBtn = new Button
+                {
+                    Content = "Open Releases Page",
+                    FontSize = FontScaleService.Body,
+                    Padding = new Thickness(12, 5),
+                    CornerRadius = new CornerRadius(12),
+                };
+                var closeBtn = new Button
+                {
+                    Content = "Close",
+                    FontSize = FontScaleService.Body,
+                    Padding = new Thickness(12, 5),
+                    CornerRadius = new CornerRadius(12),
+                };
+                panel.Children.Add(new StackPanel
+                {
+                    Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { closeBtn, releasesBtn }
+                });
+
+                var dialog = new Window
+                {
+                    Title = "Update Not Installed",
+                    Width = 480, Height = 300,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = panel,
+                };
+                releasesBtn.Click += (_, _) =>
+                {
+                    try
+                    {
+                        Util.OpenURL(new Uri(
+                            "https://github.com/aliacollins/evelens/releases/latest"));
+                    }
+                    catch { }
+                };
+                closeBtn.Click += (_, _) => dialog.Close();
+
+                await dialog.ShowDialog(owner);
+            }
+            catch (Exception ex)
+            {
+                AppServices.TraceService?.Trace($"ShowUpdateFailure error: {ex}");
             }
         }
 

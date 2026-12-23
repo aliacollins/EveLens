@@ -31,7 +31,11 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $RepoUrl = "https://github.com/aliacollins/evelens"
 
-Set-Location $RepoRoot
+Set-Location -LiteralPath $RepoRoot
+. (Join-Path $PSScriptRoot 'release-checks.ps1')
+$env:AVALONIA_TELEMETRY_OPTOUT = '1'
+$dashboardId = [guid]::NewGuid().ToString('N')
+$script:dashboardBuild = $null
 
 # ── Gather static info ──
 $currentBranch = git branch --show-current
@@ -55,31 +59,44 @@ $configJson = @{
     lastCommit = $lastCommit
     repoUrl = $RepoUrl
     port = $Port
+    session = $dashboardId
     prUrl = "$RepoUrl/compare/$targetBranch...$sourceBranch"
 } | ConvertTo-Json -Compress
 
-$html = $html -replace '__CONFIG__', $configJson
+$html = $html.Replace('__CONFIG__', $configJson.Replace('<', '\u003c').Replace('>', '\u003e').Replace('&', '\u0026'))
 
 # ── API Handlers ──
 function Handle-Api($path) {
     switch ($path) {
         "/api/status" {
-            $uncommitted = git status --short
+            $uncommitted = Invoke-CheckedGit status --short
             $hasUncommitted = ($uncommitted | Where-Object { $_ -ne "" } | Measure-Object).Count -gt 0
             return @{ pass = (-not $hasUncommitted); detail = if ($hasUncommitted) { ($uncommitted | Select-Object -First 5) -join "; " } else { "Working tree clean" } } | ConvertTo-Json
         }
+
         "/api/build" {
-            $output = & dotnet build EveLens.sln -c Debug --verbosity quiet 2>&1
-            $errors = ($output | Select-String "error CS" | Measure-Object).Count
-            return @{ pass = ($errors -eq 0); detail = if ($errors -eq 0) { "Build clean (0 errors)" } else { "$errors error(s) found" }; errors = $errors } | ConvertTo-Json
+            $script:dashboardBuild = $null
+            $commit = Assert-SourceCommit
+            $script:ReleaseDotNet = Get-ReleaseSdk
+            $env:DOTNET_ROOT = Split-Path -Parent $script:ReleaseDotNet
+            $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+            Invoke-LockedRestore EveLens.sln | Out-Host
+            Invoke-DependencyAudit
+            Invoke-ReleaseDotNet build EveLens.sln -c Debug --no-restore --verbosity quiet | Out-Host
+            $script:dashboardBuild = Assert-SourceCommit $commit
+            return @{ pass = $true; detail = 'Build and dependency audit passed' } | ConvertTo-Json
         }
         "/api/tests" {
-            $output = & dotnet test tests/EveLens.Tests/EveLens.Tests.csproj --verbosity quiet 2>&1
-            $passLine = $output | Select-String "Passed!"
-            $pass = $passLine -ne $null
-            $count = "?"
-            if ("$passLine" -match "Passed:\s*(\d+)") { $count = $Matches[1] }
-            return @{ pass = $pass; detail = if ($pass) { "$count tests passing" } else { "Tests failed" }; count = $count } | ConvertTo-Json
+            if (!$script:dashboardBuild) { throw 'A successful build is required first.' }
+            $null = Assert-SourceCommit $script:dashboardBuild
+            $results = New-VerificationDirectory
+            try {
+                $count = Invoke-FullTestRun $results
+                $null = Assert-SourceCommit $script:dashboardBuild
+                return @{ pass = $true; detail = "$count tests passed"; count = $count } | ConvertTo-Json
+            } finally {
+                Remove-VerificationDirectory $results
+            }
         }
         "/api/changelog" {
             $content = Get-Content "CHANGELOG.md" -Raw
@@ -89,32 +106,16 @@ function Handle-Api($path) {
         }
         "/api/dangerous" {
             $files = @()
-            try {
-                $changed = git diff "$targetBranch...$sourceBranch" --name-only 2>$null
-                foreach ($f in $changed) {
-                    if ($f -match "ESIKey\.cs") { $files += @{ file = "ESIKey.cs"; level = "BLOCK"; reason = "Never modify deserialization" } }
-                    if ($f -match "EveLensClient\.cs") { $files += @{ file = "EveLensClient.cs"; level = "WARN"; reason = "Frozen god object" } }
-                }
-            } catch { }
+            $changed = Invoke-CheckedGit diff "refs/heads/$targetBranch...refs/heads/$sourceBranch" --name-only --
+            foreach ($f in $changed) {
+                if ($f -match "ESIKey\.cs") { $files += @{ file = "ESIKey.cs"; level = "BLOCK"; reason = "Never modify deserialization" } }
+                if ($f -match "EveLensClient\.cs") { $files += @{ file = "EveLensClient.cs"; level = "WARN"; reason = "Frozen god object" } }
+            }
             return @{ pass = ($files.Count -eq 0); files = $files } | ConvertTo-Json -Depth 3
         }
         "/api/diff" {
-            try {
-                $stat = git diff "$targetBranch...$sourceBranch" --stat 2>$null
-                $fileCount = [Math]::Max(0, ($stat | Measure-Object).Count - 1)
-                $summary = if ($stat) { $stat[-1] } else { "No changes" }
-                return @{ files = $fileCount; summary = "$summary" } | ConvertTo-Json
-            } catch {
-                return @{ files = 0; summary = "Could not compute diff" } | ConvertTo-Json
-            }
-        }
-        "/api/push" {
-            try {
-                $output = git push origin $currentBranch 2>&1
-                return @{ pass = $true; detail = "Pushed $currentBranch to origin" } | ConvertTo-Json
-            } catch {
-                return @{ pass = $false; detail = "$_" } | ConvertTo-Json
-            }
+            $stat = Invoke-CheckedGit diff "refs/heads/$targetBranch...refs/heads/$sourceBranch" --stat --
+            return @{ files = [Math]::Max(0, @($stat).Count - 1); summary = if ($stat) { @($stat)[-1] } else { "No changes" } } | ConvertTo-Json
         }
         default {
             return '{"error": "Unknown endpoint"}'
@@ -146,7 +147,12 @@ try {
 
         $path = $request.Url.LocalPath
 
-        if ($path -eq "/" -or $path -eq "/index.html") {
+        $response.Headers.Add("X-Frame-Options", "DENY")
+        $response.Headers.Add("Cache-Control", "no-store")
+        if ($request.UserHostName -ne "localhost:${Port}") {
+            $response.StatusCode = 403
+        }
+        elseif ($path -eq "/" -or $path -eq "/index.html") {
             # Serve dashboard HTML
             $buffer = [System.Text.Encoding]::UTF8.GetBytes($html)
             $response.ContentType = "text/html; charset=utf-8"
@@ -156,10 +162,19 @@ try {
         elseif ($path.StartsWith("/api/")) {
             # API endpoint
             Write-Host "  API: $path" -ForegroundColor DarkGray
-            $result = Handle-Api $path
+            if ($request.HttpMethod -ne 'POST' -or $request.Headers['Origin'] -cne "http://localhost:${Port}" -or
+                $request.Headers['X-EveLens-Session'] -cne $dashboardId) {
+                $response.StatusCode = 403
+                $response.Close()
+                continue
+            }
+            try {
+                $result = Handle-Api $path
+            } catch {
+                $result = @{ pass = $false; detail = $_.Exception.Message } | ConvertTo-Json
+            }
             $buffer = [System.Text.Encoding]::UTF8.GetBytes($result)
             $response.ContentType = "application/json; charset=utf-8"
-            $response.Headers.Add("Access-Control-Allow-Origin", "*")
             $response.ContentLength64 = $buffer.Length
             $response.OutputStream.Write($buffer, 0, $buffer.Length)
         }

@@ -3,6 +3,7 @@
 // Built with Claude Code (Anthropic)
 // Licensed under GPL v2 — see LICENSE for details
 
+using System.Collections.Generic;
 using EveLens.Common.Constants;
 using EveLens.Common.Enumerations.CCPAPI;
 using FluentAssertions;
@@ -102,6 +103,25 @@ namespace EveLens.Tests.Services
                 EndpointClassification.CoreEndpoints.Should().NotContain(tabEndpoint,
                     $"{tabEndpoint} is in both CoreEndpoints and TabToEndpoint");
             }
+        }
+
+        [Fact]
+        public void IsFetchAllowed_Permits_Core_Without_EnabledEndpoints_Entry()
+        {
+            EndpointClassification.IsFetchAllowed(
+                    ESIAPICharacterMethods.Skills, new List<string>())
+                .Should().BeTrue();
+        }
+
+        [Fact]
+        public void IsFetchAllowed_Blocks_OnDemand_Until_Enabled()
+        {
+            EndpointClassification.IsFetchAllowed(
+                    ESIAPICharacterMethods.AssetList, new List<string>())
+                .Should().BeFalse();
+            EndpointClassification.IsFetchAllowed(
+                    ESIAPICharacterMethods.AssetList, new List<string> { "AssetList" })
+                .Should().BeTrue();
         }
     }
 }

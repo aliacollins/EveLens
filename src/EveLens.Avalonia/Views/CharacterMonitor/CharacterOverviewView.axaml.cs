@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
@@ -60,6 +61,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
         // Reorder mode — when active, cards are draggable instead of clickable
         private bool _reorderMode;
         private Button? _reorderToggleBtn;
+        private DockPanel? _reorderToolbar;
 
         // Only animate the staggered fade-in on first application load
         private bool _initialLoadDone;
@@ -97,7 +99,6 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
         // Drag-to-group state (drop a card onto a card/folder to group — iOS style)
         private Button? _groupDropTarget;
-
 
         public CharacterOverviewView()
         {
@@ -265,7 +266,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                     {
                         if (sortMode == Common.Enumerations.UISettings.OverviewSortMode.Custom)
                             ungrouped = SortByUngroupedOrder(ungrouped);
-                        AddSection("Ungrouped", ungrouped);
+                        AddSection(CharacterGroupMutator.UngroupedSection, ungrouped);
                     }
 
                     // Ghost "add character" card rides at the end of the last
@@ -287,7 +288,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                     characters = Settings.UI.OverviewSort == Common.Enumerations.UISettings.OverviewSortMode.Custom
                         ? SortByUngroupedOrder(characters)
                         : OverviewSortHelper.Sort(characters, Settings.UI.OverviewSort);
-                    var wrap = BuildCardWrapPanel(characters, ref cardIndex, includeGhostCard: true, groupName: "Ungrouped");
+                    var wrap = BuildCardWrapPanel(characters, ref cardIndex, includeGhostCard: true, groupName: CharacterGroupMutator.UngroupedSection);
                     OverviewPanel.Children.Add(wrap);
                 }
 
@@ -432,7 +433,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             // chip), so the toggle must relayout. The toggle is DEFERRED ~260ms so a
             // double-click (inline rename) can cancel it — otherwise click #1's
             // rebuild destroys the header before click #2 lands.
-            bool isRealGroup = groupName != "Ungrouped";
+            bool isRealGroup = groupName != CharacterGroupMutator.UngroupedSection;
             DispatcherTimer? pendingToggle = null;
             divider.PointerPressed += (_, e) =>
             {
@@ -493,6 +494,33 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             section.Children.Add(divider);
             section.Children.Add(wrap);
             host.Children.Add(section);
+        }
+
+        /// <summary>
+        /// Asks for the new group's name first; nothing is created when the pilot cancels.
+        /// </summary>
+        private async Task CreateNamedGroupAsync(IReadOnlyList<Guid> members)
+        {
+            try
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner)
+                    return;
+                var dialog = new GroupNameDialog(
+                    name => CharacterGroupMutator.GroupNameProblem(Settings.CharacterGroups, name));
+                string? name = await dialog.ShowDialog<string?>(owner);
+                // Re-checked: groups may have changed while the dialog was open.
+                if (name == null || CharacterGroupMutator.GroupNameProblem(Settings.CharacterGroups, name) != null)
+                    return;
+                MutateGroups(g =>
+                {
+                    CharacterGroupMutator.CreateGroup(g, members, name);
+                    return true;
+                });
+            }
+            catch (Exception ex)
+            {
+                AppServices.TraceService?.Trace($"CharacterOverviewView: create group failed: {ex}");
+            }
         }
 
         /// <summary>
@@ -891,7 +919,11 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             // Add Omega/Alpha badge below portrait
             portraitContainer.Children.Add(badge);
 
-            var cardGrid = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("68,*") };
+            // Auto, not a fixed 68: the column's natural floor is the 56px portrait +
+            // 12px margin (identical at default scale), but the badge under it renders
+            // "Ω Omega" at a user-chosen font scale, and a column sized to the portrait
+            // alone clips the badge the moment text outgrows it (#72).
+            var cardGrid = new Grid { ColumnDefinitions = ColumnDefinitions.Parse("Auto,*") };
             Grid.SetColumn(portraitContainer, 0);
             Grid.SetColumn(infoPanel, 1);
             cardGrid.Children.Add(portraitContainer);
@@ -1037,14 +1069,62 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 }
             }
 
-            // Context menu
-            var deleteItem = new MenuItem { Header = "Delete Character...", Tag = character };
-            deleteItem.Click += OnDeleteCharacter;
-            btn.ContextMenu = new ContextMenu { Items = { deleteItem } };
+            btn.ContextMenu = BuildCharacterCardMenu(character);
 
             btn.Click += OnCharacterCardClick;
 
             return btn;
+        }
+
+        /// <summary>
+        /// Card right-click menu: the discoverable, any-sort-mode path to grouping
+        /// (drag-to-group needs Reorder mode). Contents come from
+        /// <see cref="CharacterGroupMenuModel"/>; this only builds the MenuItems.
+        /// </summary>
+        private ContextMenu BuildCharacterCardMenu(Character character)
+        {
+            var model = CharacterGroupMenuModel.Build(Settings.CharacterGroups, character.Guid);
+            Guid guid = character.Guid;
+
+            var addToGroup = new MenuItem { Header = Loc.Get("Overview.MenuAddToGroup") };
+            var newGroup = new MenuItem { Header = Loc.Get("Overview.MenuNewGroup") };
+            newGroup.Click += (_, _) => _ = CreateNamedGroupAsync(new[] { guid });
+            addToGroup.Items.Add(newGroup);
+
+            if (model.Groups.Count > 0)
+            {
+                addToGroup.Items.Add(new Separator());
+                foreach (var entry in model.Groups)
+                {
+                    string target = entry.Name;
+                    var item = new MenuItem
+                    {
+                        Header = target,
+                        ToggleType = MenuItemToggleType.CheckBox,
+                        IsChecked = entry.IsCurrent,
+                        IsEnabled = !entry.IsCurrent
+                    };
+                    if (!entry.IsCurrent)
+                        item.Click += (_, _) => MutateGroups(g => CharacterGroupMutator.AddToGroup(g, target, guid));
+                    addToGroup.Items.Add(item);
+                }
+            }
+
+            var menu = new ContextMenu();
+            menu.Items.Add(addToGroup);
+
+            if (model.CanRemoveFromGroup)
+            {
+                var remove = new MenuItem { Header = Loc.Get("Overview.MenuRemoveFromGroup") };
+                remove.Click += (_, _) => MutateGroups(g => CharacterGroupMutator.RemoveFromAllGroups(g, guid));
+                menu.Items.Add(remove);
+            }
+
+            menu.Items.Add(new Separator());
+            var deleteItem = new MenuItem { Header = Loc.Get("Overview.MenuDeleteCharacter"), Tag = character };
+            deleteItem.Click += OnDeleteCharacter;
+            menu.Items.Add(deleteItem);
+            return menu;
         }
 
         private (IBrush dotColor, bool isFetching) GetEsiStatus(Character character)
@@ -1225,6 +1305,21 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 }
 
                 var currentChars = AppServices.Characters.Where(c => c.Monitored).ToList();
+
+                // The sort/reorder/density toolbar exists only at 2+ characters,
+                // and this incremental path only touches CARDS. When the count
+                // crosses that boundary (adding the second character, or dropping
+                // back to one), the toolbar's existence-condition changed — full
+                // rebuild, or the controls only appear after an app restart
+                // (user-reported).
+                bool toolbarShown = _reorderToolbar != null &&
+                                    OverviewPanel.Children.Contains(_reorderToolbar);
+                if (currentChars.Count >= 2 != toolbarShown)
+                {
+                    LoadData();
+                    return;
+                }
+
                 var existingCards = GetAllCardButtons().ToList();
                 var existingIds = new HashSet<long>(
                     existingCards
@@ -1322,21 +1417,21 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             if (character is not CCPCharacter ccp)
                 return (null, "");
 
-            if (!ccp.IsTraining || ccp.CurrentlyTrainingSkill == null)
-                return (new SolidColorBrush(Color.Parse("#707080")), Loc.Get("Status.Paused"));
-
-            var remaining = ccp.SkillQueue.EndTime - DateTime.UtcNow;
-
-            if (remaining.TotalHours <= 0)
-                return (new SolidColorBrush(Color.Parse("#B71C1C")), "Empty");
-
-            if (remaining.TotalHours < 24)
-                return (Application.Current?.FindResource("EveErrorRedBrush") as IBrush, $"{(int)remaining.TotalHours}h left");
-
-            if (remaining.TotalDays < 5)
-                return (Application.Current?.FindResource("EveWarningYellowBrush") as IBrush, $"{(int)remaining.TotalDays}d left");
-
-            return (Application.Current?.FindResource("EveSuccessGreenBrush") as IBrush, $"{(int)remaining.TotalDays}d left");
+            DateTime now = DateTime.UtcNow;
+            TimeSpan remaining = ccp.QueueRemainingAt(now);
+            return ccp.QueueHealthAt(now) switch
+            {
+                QueueHealth.NotTraining =>
+                    (new SolidColorBrush(Color.Parse("#707080")), Loc.Get("Status.Paused")),
+                QueueHealth.Empty =>
+                    (new SolidColorBrush(Color.Parse("#B71C1C")), "Empty"),
+                QueueHealth.Critical =>
+                    (Application.Current?.FindResource("EveErrorRedBrush") as IBrush, $"{(int)remaining.TotalHours}h left"),
+                QueueHealth.Warning =>
+                    (Application.Current?.FindResource("EveWarningYellowBrush") as IBrush, $"{(int)remaining.TotalDays}d left"),
+                _ =>
+                    (Application.Current?.FindResource("EveSuccessGreenBrush") as IBrush, $"{(int)remaining.TotalDays}d left"),
+            };
         }
 
         /// <summary>
@@ -1386,45 +1481,17 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             if (character is not CCPCharacter ccp)
                 return (null, null);
 
-            // Not training at all
-            if (!ccp.IsTraining || ccp.CurrentlyTrainingSkill == null)
+            string state = ccp.QueueHealthAt(DateTime.UtcNow) switch
             {
-                return (
-                    Application.Current?.FindResource("EveQueuePausedTint") as IBrush,
-                    Application.Current?.FindResource("EveQueuePausedBorder") as IBrush);
-            }
-
-            var queueEnd = ccp.SkillQueue.EndTime;
-            var remaining = queueEnd - DateTime.UtcNow;
-
-            if (remaining.TotalHours <= 0)
-            {
-                // Queue empty
-                return (
-                    Application.Current?.FindResource("EveQueueEmptyTint") as IBrush,
-                    Application.Current?.FindResource("EveQueueEmptyBorder") as IBrush);
-            }
-
-            if (remaining.TotalHours < 24)
-            {
-                // Critical — less than 24 hours
-                return (
-                    Application.Current?.FindResource("EveQueueCriticalTint") as IBrush,
-                    Application.Current?.FindResource("EveQueueCriticalBorder") as IBrush);
-            }
-
-            if (remaining.TotalDays < 5)
-            {
-                // Warning — less than 5 days
-                return (
-                    Application.Current?.FindResource("EveQueueWarningTint") as IBrush,
-                    Application.Current?.FindResource("EveQueueWarningBorder") as IBrush);
-            }
-
-            // Healthy — subtle green tint (>5 days)
+                QueueHealth.NotTraining => "Paused",
+                QueueHealth.Empty => "Empty",
+                QueueHealth.Critical => "Critical",
+                QueueHealth.Warning => "Warning",
+                _ => "Healthy",
+            };
             return (
-                Application.Current?.FindResource("EveQueueHealthyTint") as IBrush,
-                Application.Current?.FindResource("EveQueueHealthyBorder") as IBrush);
+                Application.Current?.FindResource($"EveQueue{state}Tint") as IBrush,
+                Application.Current?.FindResource($"EveQueue{state}Border") as IBrush);
         }
 
         private static void UpdateTrainingText(TextBlock textBlock, Character character)
@@ -1436,15 +1503,9 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 return;
             }
 
-            if (character is CCPCharacter ccp && ccp.IsTraining && ccp.CurrentlyTrainingSkill != null)
+            if (character.ActiveTraining is { } skill)
             {
-                var skill = ccp.CurrentlyTrainingSkill;
-                var remaining = skill.RemainingTime;
-                string timeStr = remaining.TotalHours >= 24
-                    ? $"{(int)remaining.TotalDays}d {remaining.Hours}h"
-                    : remaining.TotalHours >= 1
-                        ? $"{(int)remaining.TotalHours}h {remaining.Minutes}m"
-                        : $"{remaining.Minutes}m {remaining.Seconds}s";
+                string timeStr = TimeFormatHelper.Format(skill.RemainingTime, DurationStyle.CompactSeconds);
                 textBlock.Text = $"{Loc.Get("Status.Training")}: {skill.SkillName} {skill.Level} ({timeStr})";
                 textBlock.Foreground = (IBrush?)Application.Current?.FindResource("EveWarningYellowBrush") ?? Brushes.Yellow;
             }
@@ -1656,6 +1717,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             _reorderToggleBtn.Click += OnReorderToggle;
 
             var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            _reorderToolbar = toolbar;
             if (_reorderMode)
             {
                 // Teach the full gesture set while the mode where they work is active
@@ -1670,12 +1732,10 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 });
             }
 
-            // Manual reorder only makes sense when the user owns the order
+            // Entering Reorder switches the sort to Custom (OverviewReorderPolicy).
             var sortMode = Settings.UI.OverviewSort;
-            bool customOrder = sortMode == Common.Enumerations.UISettings.OverviewSortMode.Custom;
-            _reorderToggleBtn.IsEnabled = customOrder;
-            if (!customOrder)
-                ToolTip.SetTip(_reorderToggleBtn, Loc.Get("Overview.ReorderNeedsCustom"));
+            if (OverviewReorderPolicy.ShouldSwitchToCustom(sortMode, enteringReorder: !_reorderMode))
+                ToolTip.SetTip(_reorderToggleBtn, Loc.Get("Overview.ReorderSwitchesToCustom"));
 
             // Sort mode dropdown (Issue #72 rework / Discussion #46)
             var sortCombo = new ComboBox
@@ -1699,6 +1759,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 var chosen = (Common.Enumerations.UISettings.OverviewSortMode)Math.Max(0, sortCombo.SelectedIndex);
                 if (chosen == Settings.UI.OverviewSort) return;
                 Settings.UI.OverviewSort = chosen;
+                _reorderMode = OverviewReorderPolicy.StaysInReorderMode(_reorderMode, chosen);
                 Settings.Save();
                 LoadData();
             };
@@ -1736,7 +1797,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             // One-time gesture tip (ConfirmedTips-backed): bridges the gap between
             // invisible gestures and discoverability. "Got it" dismisses forever;
             // header tooltips remain as the standing reminder.
-            const string gestureTipId = "overview-gestures";
+            // The tip shows once per id; dismissals are stored by id.
+            const string gestureTipId = "overview-gestures-v2";
             if (!Settings.UI.ConfirmedTips.Contains(gestureTipId))
             {
                 var tipText = new TextBlock
@@ -1780,8 +1842,16 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
         private void OnReorderToggle(object? sender, RoutedEventArgs e)
         {
-            _reorderMode = !_reorderMode;
-            LoadData();
+            bool entering = !_reorderMode;
+            if (OverviewReorderPolicy.ShouldSwitchToCustom(Settings.UI.OverviewSort, entering))
+            {
+                // Non-destructive: shows the saved custom order again; neither
+                // UngroupedCharacterOrder nor any group's order is rewritten.
+                Settings.UI.OverviewSort = Common.Enumerations.UISettings.OverviewSortMode.Custom;
+                Settings.Save();
+            }
+            _reorderMode = entering;
+            LoadData(); // rebuilds the toolbar, so the sort dropdown shows Custom
         }
 
         private static List<Character> SortByUngroupedOrder(List<Character> characters)
@@ -2161,8 +2231,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
         /// <summary>
         /// Commits the group gesture: dropping on a folder or a grouped character
-        /// joins that group; dropping on an ungrouped character creates a new group
-        /// of the two. Mutations live in CharacterGroupMutator (tested).
+        /// joins that group; dropping on an ungrouped character asks for a name and then
+        /// creates a group of the two. Mutations live in CharacterGroupMutator (tested).
         /// </summary>
         private void PerformGroupDrop()
         {
@@ -2188,9 +2258,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 }
                 else
                 {
-                    CharacterGroupMutator.CreateGroup(
-                        Settings.CharacterGroups, new[] { target.Guid, dragged.Guid });
-                    changed = true;
+                    // A new group exists only once the pilot has named it.
+                    _ = CreateNamedGroupAsync(new[] { target.Guid, dragged.Guid });
                 }
             }
 
@@ -2310,7 +2379,7 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
         {
             if (_dragGroupName == null || _dragSourcePanel == null) return;
 
-            if (_dragGroupName == "Ungrouped")
+            if (_dragGroupName == CharacterGroupMutator.UngroupedSection)
             {
                 // Reorder in UngroupedCharacterOrder
                 var characters = GetCharactersFromPanel(_dragSourcePanel);

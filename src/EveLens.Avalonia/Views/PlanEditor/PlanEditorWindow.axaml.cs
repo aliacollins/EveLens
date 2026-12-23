@@ -172,14 +172,8 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 try
                 {
                     if (_viewModel?.Plan == null) return;
-                    // Game-compatible format: "Skill Name N" per line
-                    var sb = new System.Text.StringBuilder();
-                    foreach (var entry in _viewModel.Plan)
-                    {
-                        sb.AppendLine($"{entry.Skill.Name} {entry.Level}");
-                    }
                     if (AppServices.ClipboardService != null)
-                        await AppServices.ClipboardService.SetTextAsync(sb.ToString());
+                        await AppServices.ClipboardService.SetTextAsync(_viewModel.ExportAsGameText());
                     Title = $"Plan Editor — Copied {_viewModel.Plan.Count()} skills";
                 }
                 catch (Exception ex)
@@ -483,14 +477,16 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 string line = rawLine.Trim();
                 if (string.IsNullOrEmpty(line)) continue;
 
-                // Find the last space — everything after is the level number
+                // Find the last space — everything after is the level token. Both
+                // spellings are accepted: the game copies "Amarr Titan V", players
+                // type "Amarr Titan 5" (user report).
                 int lastSpace = line.LastIndexOf(' ');
                 if (lastSpace < 0) continue;
 
                 string levelStr = line.Substring(lastSpace + 1);
                 string skillName = line.Substring(0, lastSpace).Trim();
 
-                if (!int.TryParse(levelStr, out int level) || level < 1 || level > 5)
+                if (!SkillLevelText.TryParse(levelStr, out int level))
                     continue;
 
                 matched++;
@@ -601,6 +597,13 @@ namespace EveLens.Avalonia.Views.PlanEditor
             UpdateStatusBar();
         }
 
+        /// <summary>
+        /// Gets the plan editor window the given control sits in; null when it sits elsewhere
+        /// or is not attached.
+        /// </summary>
+        internal static PlanEditorWindow? For(global::Avalonia.Visual control)
+            => GetTopLevel(control) as PlanEditorWindow;
+
         internal void UpdateStatusBar()
         {
             if (_viewModel == null) return;
@@ -611,12 +614,7 @@ namespace EveLens.Avalonia.Views.PlanEditor
         }
 
         private static string FormatTime(TimeSpan time)
-        {
-            if (time <= TimeSpan.Zero) return Loc.Get("PlanEditor.Done");
-            if (time.TotalDays >= 1) return $"{(int)time.TotalDays}d {time.Hours}h {time.Minutes}m";
-            if (time.TotalHours >= 1) return $"{(int)time.TotalHours}h {time.Minutes}m";
-            return $"{(int)time.TotalMinutes}m";
-        }
+            => TimeFormatHelper.Format(time, DurationStyle.Full, Loc.Get("PlanEditor.Done"));
 
         protected override void OnKeyDown(KeyEventArgs e)
         {

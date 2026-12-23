@@ -1,0 +1,18 @@
+{
+  "sdk": "10.0.405",
+  "runtime": "10.0.16",
+  "runtimePacks": {
+    "microsoft.netcore.app.runtime.linux-x64": "tFgexTt0OITzUFtP2Ay4s6AMxQ5BU25M4p7iP5ZVd3ePo7qRx5IbOCSFeWKh37iQaWslmVBAG/+xYOp9eqfRMA==",
+    "microsoft.netcore.app.runtime.win-x64": "gnVIqE78xDQTDYvgtPmXeD34YvMTOsNE31MFmnYTA3C+WtfW89ZOdaNaSsA44q5dKJwxEtxy1WKgVhJQmFxW9A==",
+    "microsoft.netcore.app.runtime.osx-arm64": "zdQgoEF81lBuXQgXSptvLOsRXzdI9PEutv8uFX42NzilKP/Yaug+r20uA1CbrECxwZ/wMwhi6UdZ171cyhlnMg==",
+    "microsoft.netcore.app.host.linux-x64": "EvWqpeBho5XLXDrTkxNO4T1op5wJi/cYjbPAKzVOlmAajPOzBMfHOFjyH2dk30FmqO1axFeUmLWhRe6mSY+2wg==",
+    "microsoft.netcore.app.host.win-x64": "FA8DSWVEJ9Skq8/aHvJjddf8/yeOthgNK0EO82vMq+y9vr7hlLAD8ZA3Nw6IQU0kyWF2aLfo2yt9eZL/U3IvZA==",
+    "microsoft.netcore.app.host.osx-arm64": "xRj/fvYazGsnjnSfp9rx1xus/cL2rXuCofUZejklymOFftV9YzowWzmf3K/8i1LQqLY6DpIs6JnKNqwt93O3qg==",
+    "microsoft.aspnetcore.app.runtime.linux-x64": "aYQgRmlPtWX4uyYzhEqVrPHYAg7qTAMphefrRtfB87cC2SekykSh4LY/gqiXHi/yUSkzFiKUxbgzcTR6m8OUXA==",
+    "microsoft.aspnetcore.app.runtime.win-x64": "CMcHZJagMnY4EbghsW3GXoGj5NVbxqEpKARSWPXnFoyZAogGrHsTb0dJR6iwJEUkh02C5DqhqNu1rb1oZ565nw==",
+    "microsoft.aspnetcore.app.runtime.osx-arm64": "WXhhzZPSrGuhG5VC8Lplft4iJ6qT2Pbc+ohij/nYwEkFKHU2eV9pwjXxwxEc0X45ZsN2pX44BNJzaXwZY9zYEQ==",
+    "microsoft.windowsdesktop.app.runtime.win-x64": "ypeUolAcxuzC9byZ7Aq3u5/PkYAfKZmcF3s/6awb+D7n3mfPvsY5IZOonfGu83vSWNVHLrO1FbjwBOuST2cTHQ=="
+  },
+  "vpkVersion": "1.2.0",
+  "vpkSha256": "c3a2d80cef556dcd0dbd27b3c0363c642d79842be6b6955de116d30bfe2f399f"
+}

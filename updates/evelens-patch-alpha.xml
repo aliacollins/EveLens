@@ -6,6 +6,16 @@
 <evelens>
   <releases>
     <release>
+      <date>2026-12-23</date>
+      <version>1.5.6.1</version>
+      <url>https://github.com/aliacollins/evelens/releases/tag/alpha</url>
+      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/alpha/EveLens-install-1.5.6.exe</autopatchurl>
+      <autopatchargs>/SILENT</autopatchargs>
+      <message><![CDATA[EveLens 1.5.6-alpha.1
+
+Harden release and contribution checks and patch bundled dependencies]]></message>
+    </release>
+    <release>
       <date>2026-08-19</date>
       <version>1.5.0.3</version>
       <url>https://github.com/aliacollins/evelens/releases/tag/alpha</url>
@@ -94,16 +104,6 @@ Korean (ko) language support: 464 UI strings + 50K SDE names (Discussion #79)]]>
       <message><![CDATA[EveLens 1.4.0-alpha.2
 
 Beta feedback fixes: plan delete (#80), PI idle/product/layout (#66), hide-maxed filter (#71)]]></message>
-    </release>
-    <release>
-      <date>2026-05-10</date>
-      <version>1.2.2.1</version>
-      <url>https://github.com/aliacollins/evelens/releases/tag/alpha</url>
-      <autopatchurl>https://github.com/aliacollins/evelens/releases/download/alpha/EveLens-install-1.2.2.exe</autopatchurl>
-      <autopatchargs>/SILENT</autopatchargs>
-      <message><![CDATA[EveLens 1.2.2-alpha.1
-
-Skill Farm configurable base SP, What's New dialog, Code Graph system]]></message>
     </release>
   </releases>
   <datafiles>

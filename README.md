@@ -9,11 +9,11 @@
 
 ---
 
-## EveLens 1.3.0 Beta
+## What is EveLens?
 
-EveLens is a complete, ground-up rewrite of EVEMon -- the character planner EVE pilots relied on for nearly 20 years. What was once a Windows-only desktop app locked to legacy frameworks is now a modern, cross-platform tool built on **.NET 10** and **Avalonia UI**, running natively on **Windows, Linux, and macOS**.
+EveLens is a free, open-source **skill planner and character tracker for EVE Online** -- the modern successor to EVEMon, the tool EVE pilots relied on for nearly twenty years. It plans skill training, optimizes attribute remaps, monitors every character you own (100+ supported), and compares fleets against doctrines.
 
-This isn't a patch or a fork update. It's 114,000 lines of WinForms reduced to 34,000 lines of modern code, with 1,857 tests, 14 architectural laws, and support for **100+ characters** out of the box.
+It runs natively on **Windows, Linux, and macOS** (signed and notarized), built on **.NET 10** and **Avalonia 12**, backed by 2,500+ automated tests. Your data comes straight from CCP's ESI API with scopes you choose; nothing leaves your machine without an explicit opt-in.
 
 **Website:** [evelens.dev](https://evelens.dev)
 
@@ -23,16 +23,15 @@ This isn't a patch or a fork update. It's 114,000 lines of WinForms reduced to 3
 
 **[Download EveLens](https://github.com/aliacollins/evelens/releases/latest)**
 
-| Platform | Format | Requirements |
-|----------|--------|-------------|
-| **Windows (Installer)** | `EveLens-stable-Setup.exe` | None -- .NET runtime is bundled |
-| **Windows (Portable)** | `EveLens-stable-Portable.zip` | None -- .NET runtime is bundled |
-| **Linux (AppImage)** | `EveLens-*-linux-x86_64.AppImage` | None -- single file, just run |
-| **Linux (Portable)** | `EveLens-*-linux-x64.zip` | None -- .NET runtime is bundled |
-| **macOS (App)** | `EveLens-*-osx-arm64.app.zip` | None -- extract and run |
-| **macOS (Portable)** | `EveLens-*-osx-arm64.zip` | None -- .NET runtime is bundled |
+One download per platform -- everything is self-contained, no .NET runtime install needed:
 
-The Windows installer is **code-signed** by a verified Certum certificate.
+| Platform | Format |
+|----------|--------|
+| **Windows** | `EveLens-stable-Setup.exe` -- installer with shortcuts and auto-updates |
+| **macOS (Apple Silicon)** | `EveLens-*-osx-arm64.dmg` -- drag to Applications |
+| **Linux** | `EveLens-*-linux-x86_64.AppImage` -- single file, just run |
+
+The Windows installer is **code-signed** by a verified Certum certificate; the macOS app and disk image are **signed and notarized by Apple**. Every release also includes a `SHA256SUMS.txt` file with the SHA-256 checksum of each download.
 
 ---
 
@@ -42,7 +41,7 @@ The Windows installer is **code-signed** by a verified Certum certificate.
 
 Download and run `EveLens-stable-Setup.exe`. The installer handles everything -- .NET runtime, shortcuts, auto-updates. The binary is code-signed, so Windows SmartScreen won't block it.
 
-### Linux (AppImage -- Recommended)
+### Linux (AppImage)
 
 ```bash
 # Download the AppImage from the release page, then:
@@ -52,45 +51,15 @@ chmod +x EveLens-*-linux-x86_64.AppImage
 
 That's it. Single file, no install, no dependencies. Works on Ubuntu, Fedora, Arch, and most distros.
 
-### Linux (Portable)
-
-```bash
-unzip EveLens-*-linux-x64.zip -d evelens
-chmod +x evelens/EveLens
-./evelens/EveLens
-```
-
-No separate .NET runtime install needed -- releases are self-contained.
-
 ### macOS (Apple Silicon)
 
-1. Download `EveLens-*-osx-arm64.app.zip` from the release page
-2. Extract the zip -- you'll get `EveLens.app`
-3. Drag `EveLens.app` to your Applications folder
-4. **First launch -- important:** macOS blocks unsigned apps. Open Terminal and run:
+1. Download `EveLens-*-osx-arm64.dmg` from the release page
+2. Open it and drag **EveLens** onto the **Applications** shortcut
+3. Launch EveLens from Applications. That's it.
 
-```bash
-# Navigate to where you extracted EveLens.app, then run:
-xattr -cr EveLens.app
-```
+**EveLens is code-signed and notarized by Apple** -- Gatekeeper opens it like any Mac app. No Terminal, no `xattr`, no right-click workarounds. And the app **updates itself in place**: Check for Updates downloads the new version, swaps the .app, and relaunches.
 
-This removes the macOS quarantine flag. Double-click to open normally after this.
-
-> **Why is this needed?** EveLens is code-signed on Windows but not yet on macOS (Apple requires a separate $99/year developer certificate). Without a macOS signature, Gatekeeper reports the app as "broken" rather than "unsigned", so the usual right-click Open workaround doesn't work. The `xattr -cr` command is the reliable fix. The app is safe -- it's open source and you can verify the code yourself.
-
-### macOS (Portable)
-
-```bash
-unzip EveLens-*-osx-arm64.zip -d evelens
-cd evelens
-
-# Remove quarantine and set executable permission
-xattr -cr .
-chmod +x EveLens
-
-# Run
-./EveLens
-```
+The drag-to-Applications step matters more than it looks: it is how macOS knows you installed the app on purpose, which is what allows self-updating to work. (Installing by Terminal or unzip used to break updates silently -- 1.5.1 detects and repairs that state automatically.)
 
 > **Coming from EVEMon?** We recommend a fresh start. EveLens is a complete rewrite -- your EVE characters are tied to your ESI tokens, not your old settings. Add your characters through the ESI login and you're good to go.
 
@@ -151,7 +120,7 @@ A clock icon in the status bar shows how many of your characters need training a
 - **Clone tracking** -- jump clone locations, implants, and jump cooldown timer (respects Infomorph Synchronizing skill)
 - **Native OS notifications** -- skill completions via your system's notification center
 - **Activity center** -- bell icon with 200-entry event log, smart noise filtering
-- **Character groups** -- organize characters by purpose with colored tags and custom ordering
+- **Character groups** -- organize characters by purpose from a card's right-click menu, with colored tags and custom ordering
 - **Balance change indicator** -- real-time ISK delta with directional arrows
 - **Auto-update** -- Velopack-powered updates with delta downloads, checks in the background
 - **Data cache** -- near-instant tab loading, limited offline viewing
@@ -168,14 +137,15 @@ A clock icon in the status bar shows how many of your characters need training a
 | Channel | Use Case | Download |
 |---------|----------|----------|
 | Stable | Recommended for daily use | [Latest Release](https://github.com/aliacollins/evelens/releases/latest) |
-| Beta | Pre-release testing | [Beta Releases](https://github.com/aliacollins/evelens/releases) |
-| **Alpha** | Bleeding edge, experimental features(you are here) | [Alpha Releases](https://github.com/aliacollins/evelens/releases) |
+| Beta | Early access to what ships next | [Beta Releases](https://github.com/aliacollins/evelens/releases) |
 
 ---
 
-## Report Issues
+## Report Issues and Contribute
 
 Found a bug? Please report it: **[GitHub Issues](https://github.com/aliacollins/evelens/issues)**
+
+Bug reports, diagnoses, ideas, translations and pull requests are welcome -- see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -196,42 +166,39 @@ I'm not accepting donations -- I just want to know if EveLens makes your EVE lif
 
 ---
 
-## What's New in 1.3.0
+## What's New in 1.5.5
 
-- **Doctrine Designer** -- create shared skill templates, assign characters, compare training times, generate personal plans (Ctrl+G)
-- **Chinese language (简体中文)** -- full UI + 50K SDE translations with CCP official game terms
-- **CSV export** -- export skills and queue from the Skills and Queue tabs
-- **Skill Farm sort** -- click column headers to sort, "Add All Eligible" for batch adding
-- **Plan editor overhaul** -- whole-row drag (no grip dots), scroll offset fix, attribute group headers, specific prereq error messages
-- **macOS fixes** -- Cmd+W closes plan windows, menu title fixed, Unicode font fallback
-- **Windows icon fix** -- taskbar icon no longer reverts to default
-- **Attribute optimizer** -- "Reset to Current" and manual adjustments now produce correct results
-- **Website download links** -- no longer 404 between releases
+- **Latest game data** -- CCP's Static Data Export build 3714173 (November 18, 2026): 1,064 new item types, 54 new blueprints and new skills, with Korean and Simplified Chinese names.
+- **Attribute optimizer works with boosters** -- it recommends a remap while an attribute booster is active, and remap points no longer count the booster.
+- **Plan editor** -- Copy to Clipboard and Copy Skill Plan follow the order on screen; "+ Add Skills" opens the Skills tab; the status bar keeps up after planning actions.
+- **Skill Farm** -- sales tax follows your Accounting skill.
+- **Character header** -- Located In, Docked At and the other header fields keep updating after you switch tabs.
+- **Skills and queue** -- skill points and finished levels are consistent with a paused queue and whichever data arrives first.
+- **Release checksums** -- every release includes `SHA256SUMS.txt`.
 
 Full details: [CHANGELOG.md](CHANGELOG.md)
 
-## What Was New in 1.2.0
+## What Was New in 1.5.0
 
-- **Drag-to-reorder in Plan Editor** -- grab, multi-select, drag groups with real-time prerequisite validation
-- **Skill Farm Dashboard** -- full economics for extraction characters: Jita pricing, tax, profit projections, Omega sustainability
-- **Plan import/export overhaul** -- supports .emp, .txt, and EVE game clipboard format
-- **Keyboard shortcuts** -- Ctrl+Q, Ctrl+W, Ctrl+N, Ctrl+M, Ctrl+, and more
+- **Doctrine Designer round two** -- import from files/clipboard/plans, add whole groups, "Show only missing", missing-SP badges, aligned card columns with frozen panes
+- **Skill priorities** -- visible on every plan row, "Group by Priority" milestone bands
+- **Overview rework** -- drag-to-group, sort and density controls, group totals, saved comparisons
+- **macOS first class** -- signed, notarized, and self-updating in place; Linux gets update checks too
+- **.NET 10** and EVE static data build 3480926
 
-Full details: [1.2.0 Release Notes](https://github.com/aliacollins/EveLens/releases/tag/v1.2.0)
+Full details: [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
-## Features Being Tested
+## Frequently Asked Questions
 
-- Skill Farm: configurable SP base per character
-- "What's New" dialog on update
-- Code Graph system for AI-assisted development
+**Is EveLens free?** Yes -- free and open source under GPL v2, no donations accepted.
 
-## Alpha Changelog (Cumulative)
+**Is it safe to log in with?** EveLens uses CCP's official ESI API with OAuth -- it never sees your password, and you choose exactly which data scopes it may read. Everything stays on your machine unless you explicitly opt in to community features.
 
-- Skill Farm Dashboard: per-character configurable SP floor (click Base column)
-- What's New dialog: shown once per version after update, reads from CHANGELOG.md
-- Code Graph: living dependency map with validation and Claude skill integration
+**Does it work on Mac?** Yes, natively on Apple Silicon -- code-signed, notarized, and self-updating as of 1.5.0. Linux (AppImage) and Windows too, from one codebase.
+
+**Can it replace EVEMon?** That's the point. EveLens is a ground-up rewrite of EVEMon for modern .NET -- same lineage, same license, built for today's ESI and 100+ characters. Add your characters through ESI login and you're home.
 
 ---
 
@@ -239,7 +206,14 @@ Full details: [1.2.0 Release Notes](https://github.com/aliacollins/EveLens/relea
 
 | Version | Date | Highlights |
 |---------|------|------------|
-| **1.3.0-beta.3** | May 3, 2026 | Doctrine Designer, Chinese language, CSV export, Skill Farm sort, plan editor overhaul, EveLens branded icons, custom browser setting, SDE build 3328718, macOS/Linux icon fixes |
+| **[1.5.5](https://github.com/aliacollins/EveLens/releases/tag/v1.5.5)** | November 26, 2026 | SDE 3714173, attribute optimizer with boosters, plan editor copy order, Skill Farm sales tax, character header refresh, release checksums |
+| **[1.5.4](https://github.com/aliacollins/EveLens/releases/tag/v1.5.4)** | October 27, 2026 | Overview groups from the card right-click menu, Reorder always available, named groups |
+| **[1.5.3](https://github.com/aliacollins/EveLens/releases/tag/v1.5.3)** | October 3, 2026 | SKINR Studio, Paragon Hub browser and Photo Op removed; Open Source Credits in About |
+| **[1.5.2](https://github.com/aliacollins/EveLens/releases/tag/v1.5.2)** | August 29, 2026 | Third-party licenses listed in About |
+| **[1.5.1](https://github.com/aliacollins/EveLens/releases/tag/v1.5.1)** | August 28, 2026 | macOS .dmg installer, App Translocation self-heal (fixes silently-failing mac updates), loud update failures with PII-scrubbed updater log |
+| **[1.5.0](https://github.com/aliacollins/EveLens/releases/tag/v1.5.0)** | August 28, 2026 | The SKINR Studio (CCP's Carbon/Trinity engine in EveLens), Paragon Hub browser, Photo Op, macOS signed + self-updating, .NET 10 + Avalonia 12, Doctrine Designer round two, Plan Editor rebuild |
+| **[1.4.1](https://github.com/aliacollins/EveLens/releases/tag/v1.4.1)** | August 10, 2026 | Korean language, PI overhaul, community fix train, SDE 3458726 |
+| **[1.3.0](https://github.com/aliacollins/EveLens/releases/tag/v1.3.0)** | May 10, 2026 | Doctrine Designer, Chinese language, CSV export, Skill Farm sort, plan editor overhaul |
 | **[1.2.1](https://github.com/aliacollins/EveLens/releases/tag/v1.2.1)** | April 9, 2026 | Fix plan training time calculation |
 | **[1.2.0](https://github.com/aliacollins/EveLens/releases/tag/v1.2.0)** | April 5, 2026 | Plan Editor drag-reorder, Skill Farm Dashboard, plan import fix, keyboard shortcuts, queue health cards |
 | **[1.1.0](https://github.com/aliacollins/EveLens/releases/tag/v1.1.0)** | March 29, 2026 | Character Skill Comparison, variable font scaling, queue health monitor, ESI token fix, add character UX, group management redesign |
@@ -248,3 +222,5 @@ Full details: [1.2.0 Release Notes](https://github.com/aliacollins/EveLens/relea
 ## License
 
 GPL v2 -- See [LICENSE](src/EveLens.Common/Resources/License/gpl.txt)
+
+EveLens stands on other people's work -- see [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for the full credits, from EVEMon's original authors to the libraries it is built with.

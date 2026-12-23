@@ -11,7 +11,9 @@
 
   <ItemGroup>
     <!-- MailKit removed: this assembly never used it (email/SMTP lives in EveLens.Common). -->
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+    <!-- IdentityModel still requests a vulnerable minimum version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.22.0" />
   </ItemGroup>
 
