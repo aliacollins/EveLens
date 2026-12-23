@@ -170,7 +170,7 @@ try {
     if ($Channel -eq 'beta') { $create += '--prerelease' }
     $create += $assets.FullName
     Invoke-CheckedGh @create | Out-Host
-    $draft = Invoke-CheckedGh release view $tag --repo $script:ReleaseRepo --json tagName,targetCommitish,isDraft,assets | ConvertFrom-Json
+    $draft = Invoke-CheckedGh release view $tag --repo $script:ReleaseRepo --json 'tagName,targetCommitish,isDraft,assets' | ConvertFrom-Json
     Assert-UploadedAssets $draft $tag $head $hashes
     Assert-ChannelTip $branch $head
     Assert-TagAvailable $tag
