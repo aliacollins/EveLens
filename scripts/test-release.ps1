@@ -16,6 +16,27 @@ function Assert-Refused([string]$Case, [scriptblock]$Action, [string]$Expected) 
 
 $testRoot = New-VerificationDirectory
 try {
+    # The PowerShell wrapper expands unquoted comma lists before gh sees them.
+    # Check the real call sites without creating a PR or a draft in this test.
+    foreach ($scriptName in 'promote.ps1','release.ps1') {
+        $parseErrors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PSScriptRoot $scriptName), [ref]$null, [ref]$parseErrors)
+        if ($parseErrors) { throw "Invalid PowerShell in $scriptName." }
+        $calls = $ast.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.CommandAst] -and
+                $node.GetCommandName() -eq 'Invoke-CheckedGh' -and $node.CommandElements.Extent.Text -contains '--json'
+        }, $true)
+        if (!$calls.Count) { throw "Missing GitHub metadata verification in $scriptName." }
+        foreach ($call in $calls) {
+            $index = [array]::IndexOf($call.CommandElements.Extent.Text, '--json')
+            if ($call.CommandElements[$index + 1] -isnot [Management.Automation.Language.StringConstantExpressionAst]) {
+                throw "Pass --json fields as one quoted argument in $scriptName."
+            }
+        }
+    }
+
     $flag = 'EVELENS_TEST_' + [guid]::NewGuid().ToString('N')
     Set-BuildEnvironmentVariable $flag 'fixture'
     Set-BuildEnvironmentVariable $flag $null

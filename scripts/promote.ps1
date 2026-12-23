@@ -477,7 +477,7 @@ function Invoke-Promote {
         }
         Invoke-CheckedGit push origin "${tested}:refs/heads/$topic"
         $url = Invoke-CheckedGh pr create --repo $script:ReleaseRepo --base $target --head $topic --title $title --body "Tested commit $tested. $Message"
-        $pr = Invoke-CheckedGh pr view $url --repo $script:ReleaseRepo --json baseRefOid,headRefOid,baseRefName,isCrossRepository | ConvertFrom-Json
+        $pr = Invoke-CheckedGh pr view $url --repo $script:ReleaseRepo --json 'baseRefOid,headRefOid,baseRefName,isCrossRepository' | ConvertFrom-Json
         if ($pr.isCrossRepository -ne $false -or $pr.headRefOid -cne $tested -or
             $pr.baseRefOid -cne $base -or $pr.baseRefName -cne $target) { throw "PR changed. Review $url." }
         Invoke-CheckedGh pr merge $url --repo $script:ReleaseRepo --merge --match-head-commit $tested
