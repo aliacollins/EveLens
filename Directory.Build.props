@@ -4,5 +4,11 @@
     <LangVersion>14.0</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- One dependency lock for development and every supported publish target. -->
+    <RuntimeIdentifiers Condition="$(MSBuildProjectName.StartsWith('EveLens.')) and '$(MSBuildProjectName)' != 'EveLens.Tests'">win-x64;linux-x64;osx-arm64</RuntimeIdentifiers>
+    <RuntimeFrameworkVersion Condition="'$(SelfContained)' == 'true'">10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
 </Project>

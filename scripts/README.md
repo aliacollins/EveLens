@@ -1,62 +1,61 @@
-# EveLens Release Scripts
+# EveLens promotion and release
 
-## Workflow
+Use a trusted Windows checkout. The promotion script still uses pull requests to move a feature through alpha, beta and stable. Packaging and publication are separate. Alpha is local only.
 
-```
-[feature/fix branch] --> [promote.ps1 alpha] --> [promote.ps1 beta] --> [promote.ps1 stable]
-        |                        |                       |                      |
-        v                        v                       v                      v
-   git commit            version stamped +        beta testers get       release.ps1 builds,
-                         merged + pushed          the update             signs & publishes
-```
+## Prerequisites
 
-## Commands
+- Install Git, GitHub CLI and the .NET 10.0.405 SDK with .NET 10.0.16. The scripts use the reviewed SDK through PATH or the side-by-side installation at `%LOCALAPPDATA%\EveLensBuild\dotnet\10.0.405`. Normal development retains the existing SDK selection.
+- The release machine also needs the Windows SDK, SimplySign, Python 3.12 and a working WSL distribution. For Linux use curl and sha256sum. The macOS image requires mkfs.hfsplus, hfsplus and dmg as described in [make-dmg.sh](make-dmg.sh).
+- The Windows signing certificate must be available to the signing account. The existing macOS signing home contains the private vault helper and the verified rcodesign 0.29.0 tool. Set `EVELENS_SIGNING_HOME` if that home is outside the usual evelens-secrets directory on the project drive. Never put signing keys or private ESI configuration in the source checkout.
+- Use a dedicated build account. A fresh checkout prevents stale files entering a release. It does not isolate arbitrary contributor code from the build machine.
 
-### Promote a branch (version stamp + merge + push)
+## Verify a committed change
+
+Run these checks before promotion. They create a temporary checkout and restore signed packages into a fresh cache.
+
 ```powershell
-.\scripts\promote.ps1 alpha -Message "Added feature X"
+.\scripts\test-release.ps1
+.\scripts\verify-release.ps1 -Publish
+```
+
+The first command exercises the release policy offline. The second audits locked dependencies and framework packs, builds the solution, runs the complete suite and checks all three self-contained publish directories. It never signs, uploads or updates a branch. Omit `-Publish` for the same verification without the three platform publishes. The temporary outputs are discarded.
+
+## Promote
+
+Start from a clean, reviewed feature or fix branch. Commit the release inputs first. Run each command on the corresponding source branch and update your local branch from origin before the next step.
+
+```powershell
+.\scripts\promote.ps1 alpha -Message "Describe the change"
+# From the updated alpha branch
 .\scripts\promote.ps1 beta -Message "Ready for beta testing"
+# From the updated beta branch
 .\scripts\promote.ps1 stable -Message "Production release"
 ```
-- Increments the version in `SharedAssemblyInfo.cs`
-- Updates `CHANGELOG.md` and `updates/patch-*.xml`
-- Merges and pushes via pull request (branch protection applies)
-- Stops when tracked files have uncommitted changes; untracked files are never committed
 
-### Build, sign, and publish a release
+`-DryRun` verifies the source without pushing. A real promotion stamps version files on a temporary branch, tests the exact candidate, runs Git hooks and verifies the PR head, base and final merged tree. Resolve conflicts manually on the source branch. The script no longer accepts a build skip. A different target tip, an existing public tag, an invalid audit, a missing checkout or incomplete tests stop promotion.
+
+## Package and publish
+
+From the updated channel branch, use the committed version. For example, after promotion to stable run the following command.
+
 ```powershell
-.\scripts\release.ps1 -Version 1.5.0 -Channel stable
+.\scripts\release.ps1 -Channel stable
 ```
-- Publishes self-contained builds for win-x64, linux-x64, osx-arm64
-- Packs win-x64 with Velopack (`vpk`) -- this produces the signed
-  `EveLens-{channel}-Setup.exe` and update packages (delta + full)
-- Windows signing requires SimplySign Desktop running
-- macOS `.app` and Linux AppImage come from `make-macapp.sh` / `make-appimage.sh`
-- Stops when the working tree differs from the commit, when a beta or stable build is not
-  at the tip of its branch on GitHub, or when a dependency has a known vulnerability
-- Writes `SHA256SUMS.txt` for the release files
-- Uploads artifacts to the GitHub release
 
-**Must be run after promoting** -- pushing code alone does not create a release.
+An explicit `-Version` must match SharedAssemblyInfo.cs. A release dry run still builds and signs locally. Only local alpha or dry runs can request `-UnsignedMac`. Use the verification command above when signing is inappropriate.
 
-### Other scripts
-| Script | Purpose |
-|--------|---------|
-| `promote-dashboard.ps1` | Overview of branch/version state |
-| `update-sde.ps1` | Regenerate game data from CCP's Static Data Export |
-| `make-macapp.sh` | Build macOS `.app` bundle (run via WSL for Unix permissions) |
-| `make-appimage.sh` | Build Linux AppImage |
-| `codegraph.ps1` / `validate-codegraph.ps1` | Dependency graph generation/validation |
-| `diag-stream.sh` | Tail the TCP diagnostic stream (port 5555) |
+The publisher repeats the checks. It verifies the pinned Velopack package, AppImage tool and runtime, signs the Windows installer, signs and notarizes the macOS bundle and disk image, and checks both update feeds. Only the named outputs from this build are eligible. They are also copied to `releases/`. The publisher verifies the GitHub draft's target and uploaded hashes before publishing. A failure leaves any draft private for investigation. Existing tags are never replaced.
 
-## Requirements
+## Maintaining the checks
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) - for building
-- [GitHub CLI](https://cli.github.com/) - for uploading releases
-- SimplySign Desktop - for Windows code signing
-- `vpk` (installed automatically by release.ps1) - Velopack packer
+- Keep the fork policy on the trusted base branch. It reads paths, modes and change types from a bare Git repository with no token permissions, without checking out or executing the proposed tree. Set repository rules to require it, maintainer review on protected inputs, and dismissal of stale reviews. Enable immutable releases on GitHub. These are server-side settings.
+- Update the toolchain manifest, runtime property, dependency locks and exact guard expectations in a dedicated maintainer review. Confirm release hashes independently. NuGet signing certificate rotation requires reviewing the official [repository signature metadata](https://api.nuget.org/v3-index/repository-signatures/5.0.0/index.json).
+- With the reviewed SDK, regenerate NuGet locks only during an intentional package change. The macOS single-file build adds SDK tooling. Keep its app lock separate.
 
-> **History:** the Inno Setup installer (`installer/EveLens.iss`) was retired in the
-> 1.5.0 cycle. Velopack builds the Setup.exe, and releases are self-contained, so the
-> installer's runtime-bootstrap job no longer exists. The `installer/` folder keeps
-> only the icons and platform packaging assets.
+```powershell
+dotnet restore EveLens.sln --configfile nuget.config --force-evaluate
+dotnet restore src/EveLens.Avalonia/EveLens.Avalonia.csproj --configfile nuget.config -p:RuntimeIdentifier=osx-arm64 -p:SelfContained=true --force-evaluate
+```
+
+- For the separate report service, use `npm ci --ignore-scripts` and `npm audit --omit=dev` in `services/report-webhook`.
+- The local dashboard displays checks only. Promotion and release decisions always run the gates again.

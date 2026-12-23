@@ -340,6 +340,8 @@ checks.forEach(c => {
 
 async function startChecks() {
   goToStep(1);
+  checksPassed = false;
+  document.getElementById('checks-result').replaceChildren();
   let passed = 0;
   let failed = 0;
 
@@ -354,8 +356,13 @@ async function startChecks() {
     document.getElementById('progress').style.width = `${((i) / checks.length) * 100}%`;
 
     try {
-      const r = await (await fetch(API + c.ep)).json();
-      const ok = r.pass ?? r.hasEntries ?? true;
+      const response = await fetch(API + c.ep, {
+        method: 'POST',
+        headers: { 'X-EveLens-Session': config.session }
+      });
+      if (!response.ok) throw new Error('Check unavailable');
+      const r = await response.json();
+      const ok = (c.id === 'changelog' ? r.hasEntries : r.pass) === true;
 
       dot.className = `check-dot ${ok ? 'pass' : 'fail'}`;
       status.textContent = r.detail || (ok ? 'Passed' : 'Failed');

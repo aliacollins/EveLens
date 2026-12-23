@@ -18,13 +18,15 @@
 #   apt-get install hfsprogs cmake zlib1g-dev
 #   planetbeing/libdmg-hfsplus  -> cmake --build --target hfsplus -> /usr/local/bin/hfsplus
 #   fanquake/libdmg-hfsplus     -> cmake --build                  -> /usr/local/bin/dmg
-set -e
+set -euo pipefail
 
 CHANNEL="${1:?usage: make-dmg.sh <channel> <version>}"
 VERSION="${2:?usage: make-dmg.sh <channel> <version>}"
 
-APP_SRC="/mnt/d/evemon-main/publish/macapp/EveLens.app"
-OUT="/mnt/d/evemon-main/releases/EveLens-${CHANNEL}-osx-arm64.dmg"
+[[ "$CHANNEL" =~ ^(alpha|beta|stable)$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || exit 2
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+APP_SRC="$ROOT/publish/macapp/EveLens.app"
+OUT="$ROOT/releases/EveLens-${CHANNEL}-osx-arm64.dmg"
 
 for tool in mkfs.hfsplus hfsplus dmg; do
     command -v "$tool" > /dev/null || {
@@ -34,9 +36,10 @@ for tool in mkfs.hfsplus hfsplus dmg; do
 done
 [ -d "$APP_SRC" ] || { echo "make-dmg: signed app not found at $APP_SRC" >&2; exit 1; }
 
-STAGE="/tmp/evelens-dmg-root"
-IMG="/tmp/evelens-dmg.hfs"
-rm -rf "$STAGE" "$IMG"
+WORK="$(mktemp -d /tmp/evelens-dmg.XXXXXXXXXX)"
+trap 'rm -rf -- "$WORK"' EXIT
+STAGE="$WORK/root"
+IMG="$WORK/evelens-dmg.hfs"
 mkdir -p "$STAGE"
 
 # Stage on the Linux filesystem so permission bits are real -- drvfs (/mnt/d)
@@ -67,15 +70,14 @@ for f in "$STAGE/EveLens.app/Contents/MacOS/"*; do
 done
 
 # Verify before wrapping: the binary must exist AND be stored executable.
-hfsplus "$IMG" ls /EveLens.app/Contents/MacOS | grep -q '^100755 .* EveLens$' || {
+hfsplus "$IMG" ls /EveLens.app/Contents/MacOS | grep '^100755 .* EveLens$' >/dev/null || {
     echo "make-dmg: app binary missing or not executable inside the image" >&2
     hfsplus "$IMG" ls /EveLens.app/Contents/MacOS >&2
     exit 1
 }
 
 mkdir -p "$(dirname "$OUT")"
-rm -f "$OUT"
+[ ! -e "$OUT" ] || { echo "Refusing to overwrite a disk image."; exit 1; }
 dmg "$IMG" "$OUT" > /dev/null
 
-rm -rf "$STAGE" "$IMG"
 echo "make-dmg: wrote $OUT ($(du -m "$OUT" | cut -f1) MB, volume 'EveLens', app $VERSION)"

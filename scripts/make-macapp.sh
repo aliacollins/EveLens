@@ -2,17 +2,18 @@
 # Builds the macOS .app bundle inside WSL (Unix permissions preserved).
 # Usage: make-macapp.sh <channel> <version>
 # Invoked by release.ps1 -- this file is source, NOT a generated artifact.
-set -e
+set -euo pipefail
 
 CHANNEL="${1:?usage: make-macapp.sh <channel> <version>}"
 VERSION="${2:?usage: make-macapp.sh <channel> <version>}"
 
-PUBLISH_DIR="/mnt/d/evemon-main/publish/osx-arm64"
-RELEASES_DIR="/mnt/d/evemon-main/releases"
-ICONS_DIR="/mnt/d/evemon-main/installer/icons"
-
-APP_DIR="/tmp/EveLens.app"
-rm -rf "$APP_DIR"
+[[ "$CHANNEL" =~ ^(alpha|beta|stable)$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$ ]] || exit 2
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+PUBLISH_DIR="$ROOT/publish/osx-arm64"
+ICONS_DIR="$ROOT/installer/icons"
+WORK="$(mktemp -d /tmp/evelens-mac.XXXXXXXXXX)"
+trap 'rm -rf -- "$WORK"' EXIT
+APP_DIR="$WORK/EveLens.app"
 mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 
@@ -25,7 +26,7 @@ mkdir -p "$APP_DIR/Contents/Resources"
 cp "$PUBLISH_DIR/EveLens" "$APP_DIR/Contents/MacOS/"
 cp "$PUBLISH_DIR"/*.dylib "$APP_DIR/Contents/MacOS/"
 cp -r "$PUBLISH_DIR/Resources/." "$APP_DIR/Contents/Resources/"
-[ -f "/mnt/d/evemon-main/CHANGELOG.md" ] && cp "/mnt/d/evemon-main/CHANGELOG.md" "$APP_DIR/Contents/Resources/"
+cp "$ROOT/CHANGELOG.md" "$APP_DIR/Contents/Resources/"
 
 # Set executable permission on the main binary
 chmod +x "$APP_DIR/Contents/MacOS/EveLens"
@@ -61,12 +62,8 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
 </plist>
 PLIST
 
-# Hand the bundle to release.ps1 at a Windows-visible path: signing
-# (rcodesign, Windows side) and zipping (zip-macapp.py assigns unix modes by
-# rule) both happen there now. Zipping here would bake in a signature-less app.
-OUT_DIR="/mnt/d/evemon-main/publish/macapp"
-rm -rf "$OUT_DIR"
-mkdir -p "$OUT_DIR"
+# Signing and packaging run from Windows after staging.
+OUT_DIR="$ROOT/publish/macapp"
+mkdir "$OUT_DIR"
 cp -r "$APP_DIR" "$OUT_DIR/EveLens.app"
-rm -rf "$APP_DIR"
 echo "=== macOS .app bundle created at $OUT_DIR/EveLens.app ==="

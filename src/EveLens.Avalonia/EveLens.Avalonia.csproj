@@ -12,6 +12,13 @@
     <ApplicationIcon>Properties\EveLens.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!-- Only the macOS app is bundled. The SDK adds ILLink.Tasks for this build. -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true' and '$(RuntimeIdentifier)' == 'osx-arm64'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.osx-arm64.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
   <!-- Avalonia NuGet Packages -->
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.1" />
@@ -20,8 +27,8 @@
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageReference Include="DesktopNotifications" Version="1.3.1" />
     <PackageReference Include="DesktopNotifications.Windows" Version="1.3.1" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
     <PackageReference Include="Velopack" Version="1.2.0" />
   </ItemGroup>
@@ -52,8 +59,9 @@
 
   <!-- Copy ESI credentials file to output if it exists -->
   <ItemGroup>
-    <None Include="..\..\esi-credentials.json" Condition="Exists('..\..\esi-credentials.json')">
+    <None Include="..\..\esi-credentials.json" Condition="'$(Configuration)' == 'Debug' and Exists('..\..\esi-credentials.json')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
     </None>
   </ItemGroup>
 

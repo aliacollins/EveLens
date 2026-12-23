@@ -19,8 +19,8 @@ namespace EveLens.Tests.Architecture
 {
     /// <summary>
     /// Guards the set of files tracked by git. Every rule reads the tracked file list, so build
-    /// output and other untracked files are never inspected. Outside a git checkout the tracked
-    /// list is empty and every rule passes.
+    /// output and other untracked files are never inspected. A missing checkout, inaccessible
+    /// tracked file or failed Git command must fail the checks.
     ///
     /// Scripts, data files, build files and packages are each pinned to an explicit list:
     /// adding one requires adding it to the list in this file.
@@ -49,6 +49,7 @@ namespace EveLens.Tests.Architecture
         {
             "installer/linux/AppRun",
             "scripts/codegraph.ps1",
+            "scripts/check-contribution.py",
             "scripts/diag-stream.sh",
             "scripts/install-hooks.ps1",
             "scripts/make-appimage.sh",
@@ -57,6 +58,11 @@ namespace EveLens.Tests.Architecture
             "scripts/promote-dashboard.ps1",
             "scripts/promote.ps1",
             "scripts/release.ps1",
+            "scripts/release-checks.ps1",
+            "scripts/verify-release.ps1",
+            "scripts/test-release.ps1",
+            "scripts/packaging/sign-macos.ps1",
+            "scripts/packaging/velopack-macos.py",
             "scripts/update-sde.ps1",
             "scripts/validate-codegraph.ps1",
             "services/report-webhook/index.js",
@@ -87,6 +93,18 @@ namespace EveLens.Tests.Architecture
             "global.json",
             "nuget.config",
             "services/report-webhook/package.json",
+            "services/report-webhook/package-lock.json",
+            "src/EveLens.Avalonia/packages.lock.json",
+            "src/EveLens.Avalonia/packages.osx-arm64.lock.json",
+            "src/EveLens.Common/packages.lock.json",
+            "src/EveLens.Core/packages.lock.json",
+            "src/EveLens.Data/packages.lock.json",
+            "src/EveLens.Infrastructure/packages.lock.json",
+            "src/EveLens.Models/packages.lock.json",
+            "src/EveLens.Serialization/packages.lock.json",
+            "tests/EveLens.Tests/packages.lock.json",
+            "tools/XmlGenerator/packages.lock.json",
+            "tools/YamlToSqlite/packages.lock.json",
             "src/EveLens.Avalonia/EveLens.Avalonia.csproj",
             "src/EveLens.Common/EveLens.Common.csproj",
             "src/EveLens.Core/EveLens.Core.csproj",
@@ -114,6 +132,7 @@ namespace EveLens.Tests.Architecture
             "Google.Apis.Calendar.v3",
             "Google.Apis.Drive.v3",
             "MailKit",
+            "Microsoft.Bcl.Cryptography",
             "Microsoft.Data.Sqlite",
             "Microsoft.EntityFrameworkCore.Sqlite",
             "Microsoft.Extensions.DependencyInjection",
@@ -165,10 +184,20 @@ namespace EveLens.Tests.Architecture
         [Fact]
         public void Tracked_file_list_is_read_inside_a_git_checkout()
         {
-            if (!IsGitCheckout())
-                return;
-
+            IsGitCheckout().Should().BeTrue("repository checks need a Git checkout");
             s_tracked.Value.Should().Contain("EveLens.sln");
+            s_tracked.Value.Should().Contain("tests/EveLens.Tests/Architecture/RepositoryContentGuardTests.cs");
+            s_tracked.Value.Should().OnlyContain(p => File.Exists(Path.Combine(ProjectRoot, p)),
+                "all indexed inputs must be present for the repository checks");
+        }
+
+        [Fact]
+        public void Automation_files_must_be_reviewed_explicitly()
+        {
+            string[] automation = s_tracked.Value.Where(p =>
+                p.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase)
+                || p.StartsWith(".github/actions/", StringComparison.OrdinalIgnoreCase)).ToArray();
+            automation.Should().Equal(".github/workflows/contribution-policy.yml");
         }
 
         [Fact]
@@ -224,6 +253,8 @@ namespace EveLens.Tests.Architecture
                 .ToList();
 
             offenders.Should().BeEmpty("a new build file is added to the build file list in this test");
+            s_allowedBuildFiles.Except(s_tracked.Value, StringComparer.Ordinal).Should().BeEmpty(
+                "removing a required build input or dependency lock requires a separate review");
         }
 
         [Fact]
@@ -233,9 +264,6 @@ namespace EveLens.Tests.Architecture
             foreach (var path in s_tracked.Value.Where(IsMsBuildFile))
             {
                 var fullPath = Path.Combine(ProjectRoot, path);
-                if (!File.Exists(fullPath))
-                    continue;
-
                 foreach (var package in ReferencedPackages(File.ReadAllText(fullPath)))
                 {
                     if (!s_allowedPackages.Contains(package))
@@ -253,9 +281,6 @@ namespace EveLens.Tests.Architecture
             foreach (var path in s_tracked.Value.Where(IsMsBuildFile))
             {
                 var fullPath = Path.Combine(ProjectRoot, path);
-                if (!File.Exists(fullPath))
-                    continue;
-
                 foreach (var sdk in ReferencedSdks(File.ReadAllText(fullPath)))
                 {
                     if (!s_allowedSdks.Contains(sdk))
@@ -365,7 +390,8 @@ namespace EveLens.Tests.Architecture
 
         private static bool IsBuildFile(string path) =>
             s_buildFileExtensions.Contains(Path.GetExtension(path))
-            || s_buildFileNames.Contains(Path.GetFileName(path));
+            || s_buildFileNames.Contains(Path.GetFileName(path))
+            || path.EndsWith(".lock.json", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsMsBuildFile(string path)
         {
@@ -459,7 +485,7 @@ namespace EveLens.Tests.Architecture
         private static IReadOnlyList<string> LoadTrackedFiles()
         {
             if (!IsGitCheckout())
-                return Array.Empty<string>();
+                throw new InvalidOperationException("Git metadata is required for repository checks.");
 
             try
             {
@@ -474,24 +500,32 @@ namespace EveLens.Tests.Architecture
                 startInfo.ArgumentList.Add("-c");
                 startInfo.ArgumentList.Add("core.quotepath=off");
                 startInfo.ArgumentList.Add("ls-files");
+                startInfo.ArgumentList.Add("--stage");
                 startInfo.ArgumentList.Add("-z");
 
-                using var process = Process.Start(startInfo);
-                if (process == null)
-                    return Array.Empty<string>();
+                using var process = Process.Start(startInfo)
+                    ?? throw new InvalidOperationException("Could not start Git.");
 
                 var output = process.StandardOutput.ReadToEnd();
                 process.WaitForExit();
-                if (process.ExitCode != 0)
-                    return Array.Empty<string>();
+                if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+                    throw new InvalidOperationException($"Cannot read Git index (exit {process.ExitCode}).");
 
-                return output
-                    .Split('\0', StringSplitOptions.RemoveEmptyEntries)
-                    .ToList();
+                var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string row in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int tab = row.IndexOf('\t');
+                    if (tab < 0 || !Regex.IsMatch(row[..tab], @"^100(644|755) [a-f0-9]{40,64} 0$"))
+                        throw new InvalidOperationException("Unmerged entry, symlink or submodule in the Git index.");
+                    string path = row[(tab + 1)..];
+                    if (path.Any(c => char.IsControl(c) || IsDirectionOverride(c)) || !paths.Add(path))
+                        throw new InvalidOperationException("Ambiguous or duplicate path in the Git index.");
+                }
+                return paths.ToList();
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                return Array.Empty<string>();
+                throw new InvalidOperationException("The repository safety checks could not read the index.", e);
             }
         }
 

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "YamlDotNet": {
+        "type": "Direct",
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+      },
+      "evelens.core": {
+        "type": "Project"
+      },
+      "evelens.data": {
+        "type": "Project",
+        "dependencies": {
+          "EveLens.Core": "[1.0.0, )"
+        }
+      },
+      "evelens.serialization": {
+        "type": "Project",
+        "dependencies": {
+          "EveLens.Core": "[1.0.0, )",
+          "EveLens.Data": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/linux-x64": {},
+    "net10.0/osx-arm64": {},
+    "net10.0/win-x64": {}
+  }
+}

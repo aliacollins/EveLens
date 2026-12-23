@@ -21,3 +21,9 @@ Official releases are published only at [github.com/aliacollins/EveLens/releases
 ## Supported Versions
 
 Security fixes are made for the latest stable release.
+
+## Reviewing a contribution
+
+Treat forks as untrusted. Inspect the exact revision and test it in a disposable sandbox without accounts, credentials or access to signing services. Repeat the review after any new commits. The file check in GitHub Actions runs the base branch's policy on Git metadata only. A fork cannot add a dependency and approve it in its own copy of the tests.
+
+Use the [release checklist](scripts/README.md) on trusted commits. Require the contribution policy check and code-owner reviews in the branch protection settings for each channel. Publishing a workflow file alone does not enable server-side enforcement.

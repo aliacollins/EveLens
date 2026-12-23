@@ -31,6 +31,7 @@ Pull requests are welcome. EveLens handles ESI tokens for many characters, so ev
 - **Not accepted in a pull request:** project and build files, scripts, tools, packages or package versions, data files, images, fonts, binaries, and the tests under `tests/EveLens.Tests/Architecture/`. If your change needs one of these, say so in the issue and the maintainer makes that part.
 - **Say so up front** if the change adds or alters network access, file access, running other programs, token or credential handling, or updating. Those changes need agreement in an issue before any code.
 - **Add tests** for the behaviour you change.
+- For a pull request from a fork, put new regression tests in a new C# test file. Leave existing tests, test infrastructure, workflows and dependency approvals to the maintainer. The contribution check reads Git metadata using the base branch's policy. A passing file check still requires code review and the full test suite.
 - **Do not force-push after review has started.** Add new commits instead.
 
 What to expect:
