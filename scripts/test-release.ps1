@@ -46,8 +46,8 @@ try {
     $trx = Join-Path $testRoot 'test.trx'
     Assert-Refused 'missing TRX' { Assert-FullTestRun $trx } 'Missing test results'
     foreach ($counters in @('total="0" passed="0"', 'total="1" executed="1" passed="1"',
-        'total="2526" executed="2525" passed="2525" notExecuted="1"',
-        'total="2526" executed="2526" passed="2526"')) {
+        'total="2532" executed="2531" passed="2531" notExecuted="1"',
+        'total="2532" executed="2532" passed="2532"')) {
         [IO.File]::WriteAllText($trx, '<TestRun><Results/><ResultSummary outcome="Completed"><Counters ' + $counters + '/></ResultSummary></TestRun>')
         Assert-Refused 'unverified result rows' { Assert-FullTestRun $trx } 'complete test suite'
     }

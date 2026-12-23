@@ -126,8 +126,8 @@ function Assert-FullTestRun([string]$ResultPath) {
         'RepositoryContentGuardTests.Every_tracked_script_is_on_the_script_list',
         'ReleaseSafetyTests.Release_dependency_locks_cover_the_application_and_tests'
     )
-    # Baseline for the last audited stable tree. Check the actual result rows too.
-    if ($summary.outcome -ne 'Completed' -or [int]$count.total -lt 2526 -or
+    # 2,526 established cases plus six release checks. Also verify the actual result rows.
+    if ($summary.outcome -ne 'Completed' -or [int]$count.total -lt 2532 -or
         $results.Count -ne [int]$count.total -or [int]$count.executed -ne $results.Count -or
         [int]$count.passed -ne $results.Count -or [int]$count.failed -ne 0 -or
         [int]$count.notExecuted -ne 0 -or [int]$count.error -ne 0 -or [int]$count.aborted -ne 0) {
@@ -151,7 +151,7 @@ function Invoke-FullTestRun([string]$Results) {
     $file = Join-Path $Results 'release.trx'
     if (Test-Path -LiteralPath $file) { throw 'The test results directory must be fresh.' }
     Invoke-ReleaseDotNet test $script:TestProject --no-restore --configuration Release --disable-build-servers --verbosity quiet `
-        --logger 'trx;LogFileName=release.trx' --results-directory $Results | Out-Host
+        --blame-hang-timeout 5m --blame-hang-dump-type none --logger 'trx;LogFileName=release.trx' --results-directory $Results | Out-Host
     $count = Assert-FullTestRun $file
     Write-Host "Verified $count individual test results."
     return $count
@@ -181,7 +181,11 @@ function Assert-RuntimeInputs([string]$PackageCache) {
         $archive = Join-Path $PackageCache "$name/$version/$name.$version.nupkg"
         if (!(Test-Path -LiteralPath $archive)) {
             # A host pack can be supplied directly by the verified SDK.
-            if ($name -like 'microsoft.netcore.app.host.*') { continue }
+            if ($name -like 'microsoft.netcore.app.host.*') {
+                $rid = $name.Substring('microsoft.netcore.app.host.'.Length)
+                $sdkPack = Join-Path (Split-Path -Parent $script:ReleaseDotNet) "packs/Microsoft.NETCore.App.Host.$rid/$version"
+                if (Test-Path -LiteralPath $sdkPack -PathType Container) { continue }
+            }
             throw "Missing framework pack $name $version."
         }
         $expected = [BitConverter]::ToString([Convert]::FromBase64String($packs.$name)).Replace('-', '')
