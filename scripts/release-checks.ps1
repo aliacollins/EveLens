@@ -264,6 +264,16 @@ function Remove-VerificationDirectory([string]$Directory) {
     Remove-Item -LiteralPath $folder.FullName -Recurse -Force -ErrorAction Stop
 }
 
+function Set-BuildEnvironmentVariable($Key, $Value) {
+    # In newer PowerShell versions, passing $null to a .NET string parameter
+    # can leave an empty environment variable. MSBuild treats that as an override.
+    if ($null -eq $Value) {
+        Remove-Item -LiteralPath "Env:$Key" -ErrorAction SilentlyContinue
+    } else {
+        [Environment]::SetEnvironmentVariable($Key, $Value, 'Process')
+    }
+}
+
 function Invoke-VerifiedCandidate {
     param(
         [Parameter(Mandatory)][string]$Commit,
@@ -296,7 +306,7 @@ function Invoke-VerifiedCandidate {
     try {
         foreach ($key in $localValues.Keys) {
             $environment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
-            [Environment]::SetEnvironmentVariable($key, $localValues[$key], 'Process')
+            Set-BuildEnvironmentVariable $key $localValues[$key]
         }
         $null = Assert-SourceCommit $Commit
         $script:ReleaseDotNet = Get-ReleaseSdk
@@ -325,7 +335,7 @@ function Invoke-VerifiedCandidate {
     finally {
         Pop-Location
         foreach ($key in $environment.Keys) {
-            [Environment]::SetEnvironmentVariable($key, $environment[$key], 'Process')
+            Set-BuildEnvironmentVariable $key $environment[$key]
         }
     }
     $null = Assert-SourceCommit $Commit

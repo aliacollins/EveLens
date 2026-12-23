@@ -16,6 +16,11 @@ function Assert-Refused([string]$Case, [scriptblock]$Action, [string]$Expected) 
 
 $testRoot = New-VerificationDirectory
 try {
+    $flag = 'EVELENS_TEST_' + [guid]::NewGuid().ToString('N')
+    Set-BuildEnvironmentVariable $flag 'fixture'
+    Set-BuildEnvironmentVariable $flag $null
+    if (Test-Path -LiteralPath "Env:$flag") { throw 'MSBuild would see an empty override.' }
+
     Assert-UploadAllowed 'stable' '1.5.6' 'main' $false
     Assert-UploadAllowed 'beta' '1.5.6-beta.2' 'beta' $false
     Assert-Refused 'alpha upload' { Assert-UploadAllowed alpha '1.5.6-alpha.1' alpha $false } 'local only'
