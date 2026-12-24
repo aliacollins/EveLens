@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The selected skill in the plan editor shows the SP needed to reach the chosen level.
+- The plan editor shows how many SP the selected skill needs to reach its target level. Thanks to Nivalux (#183).
 
 ### Security
 
@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Repeated clipboard and file imports keep higher levels already in the plan.
+- Repeated clipboard and file imports keep higher levels already in the plan. Thanks to Nivalux (#186).
 
 ## [1.5.5] - 2026-11-26
 ### Changed

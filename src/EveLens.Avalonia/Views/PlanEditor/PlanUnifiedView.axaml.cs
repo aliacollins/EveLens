@@ -1591,9 +1591,10 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 SidebarContent.Children.Add(SidebarKeyValue(
                     Loc.Get("PlanEditor.TrainingRate"), $"{rate:N0} SP/h", null));
             }
-            long requiredSp = character != null
-                ? character.GetSPToTrain(item.Entry)
-                : item.Skill.GetPointsRequiredForLevelOnly((int)item.Level);
+            // Show the total remaining to reach this target. Without a pilot,
+            // use the same starting point as a pilot with zero SP in this skill.
+            long requiredSp = character?.GetSPToTrain(item.Entry)
+                ?? item.Skill.GetPointsRequiredForLevel(item.Level);
             SidebarContent.Children.Add(SidebarKeyValue(
                 Loc.Get("PlanEditor.SPToTrain"), requiredSp.ToString("N0"), null));
 
