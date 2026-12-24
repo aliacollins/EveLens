@@ -47,6 +47,8 @@ Code contributors:
 
 - **Fastburn** -- plan editor clipboard export order, and the diagnosis behind the
   character header refresh fix.
+- **Nivalux** -- remaining skill points in the plan editor and preservation of
+  higher planned skill levels during import.
 
 EVE Online, and all related logos and assets, are the intellectual property of
 CCP hf. EveLens is not affiliated with or endorsed by CCP Games.

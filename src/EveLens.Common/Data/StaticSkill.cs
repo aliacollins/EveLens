@@ -249,7 +249,7 @@ namespace EveLens.Common.Data
         }
 
         /// <summary>
-        /// Calculates the cumulative points required for a level of this skill (starting from a zero level).
+        /// Returns the points for the step from the previous level to this level.
         /// </summary>
         /// <param name="level">The level.</param>
         /// <returns>The required nr. of points.</returns>
@@ -258,7 +258,7 @@ namespace EveLens.Common.Data
             if (level == 0)
                 return 0;
 
-            return GetPointsRequiredForLevel(level) - GetPointsRequiredForLevelOnly(level - 1);
+            return GetPointsRequiredForLevel(level) - GetPointsRequiredForLevel(level - 1);
         }
 
         #endregion

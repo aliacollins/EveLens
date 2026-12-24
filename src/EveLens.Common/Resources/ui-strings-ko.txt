@@ -895,6 +895,7 @@ PlanEditor.SelectedSkill = 선택한 스킬
 PlanEditor.InThisPlan = 이 계획에서
 PlanEditor.Completes = 완료
 PlanEditor.TrainingRate = 훈련 속도
+PlanEditor.SPToTrain = 훈련할 SP
 PlanEditor.Unlocks = 잠금 해제
 PlanEditor.RemoveFromPlan = 계획에서 제거
 PlanEditor.RemapBudgetLine = 계획에 리맵 포인트 {0}개 · 남은 사용 가능 {1}회
