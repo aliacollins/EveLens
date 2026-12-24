@@ -895,6 +895,7 @@ PlanEditor.SelectedSkill = 选中技能
 PlanEditor.InThisPlan = 在此计划中
 PlanEditor.Completes = 完成于
 PlanEditor.TrainingRate = 训练速率
+PlanEditor.SPToTrain = 待训练 SP
 PlanEditor.Unlocks = 解锁
 PlanEditor.RemoveFromPlan = 从计划中移除
 PlanEditor.RemapBudgetLine = 计划中有 {0} 个重映射点 · 剩余 {1} 次可用
