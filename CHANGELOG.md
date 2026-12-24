@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The selected skill in the plan editor shows the SP needed to reach the chosen level.
+
 ### Security
 
 - Package EveLens with .NET 10.0.16, Microsoft.Bcl.Cryptography 10.0.16 and YamlDotNet 18.1.2. Pin and audit the desktop application, tests, build utilities and report service dependencies.
 - Verify the tested commit, packaging tools, signed release assets and update feeds before publishing. Reject incomplete or skipped tests and keep private settings out of published builds.
+
+### Fixed
+
+- Repeated clipboard and file imports keep higher levels already in the plan.
 
 ## [1.5.5] - 2026-11-26
 ### Changed
