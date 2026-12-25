@@ -2641,7 +2641,19 @@ namespace EveLens.Avalonia.Views.PlanEditor
                 window.Initialize(analysisPlan, _viewModel.Plan, character);
                 window.Applied += () =>
                 {
-                    _viewModel.UpdateDisplayPlan();
+                    // Apply may have reordered the plan and reset its saved sort —
+                    // mirror the reset in the VM and sort UI so the optimized order
+                    // is not re-sorted away.
+                    if (_viewModel != null)
+                    {
+                        _viewModel.ToggleSortColumn(PlanEntrySort.None);
+                        _viewModel.GroupByPriority = false;
+                    }
+                    QueueListControl.GroupByAttribute = false;
+                    GroupByAttrBtn.Content = Loc.Get("Plan.GroupByAttr");
+                    QueueListControl.GroupByPriority = false;
+                    GroupByPriorityBtn.Content = Loc.Get("Plan.GroupByPriority");
+                    _viewModel?.UpdateDisplayPlan();
                     Refresh();
                     BuildSidebarContent();
                     UpdateParentStatusBar();

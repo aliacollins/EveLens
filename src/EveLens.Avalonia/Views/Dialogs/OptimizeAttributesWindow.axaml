@@ -30,29 +30,11 @@
             </StackPanel>
         </DockPanel>
 
-        <!-- Strategy + clone pickers on one row -->
+        <!-- Clone + skill-order pickers on one row -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="24"
                     Margin="0,0,0,10">
             <!-- Segmented pills, not radio circles: exclusivity + at-least-one is
                  enforced in code (WireToggleGroup), styling on checked-change. -->
-            <StackPanel Spacing="4">
-                <TextBlock Text="{loc:T Optimizer.Strategy}"
-                           FontSize="{DynamicResource EveFontSmall}" FontWeight="SemiBold"
-                           Foreground="{StaticResource EveTextSecondaryBrush}" />
-                <Border Background="{DynamicResource EveBackgroundMediumBrush}"
-                        CornerRadius="10" Padding="3" HorizontalAlignment="Left">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <ToggleButton x:Name="StrategyAutoPlace" IsChecked="True"
-                                      Content="{loc:T Optimizer.StrategyAutoPlace}"
-                                      CornerRadius="8" Padding="12,5" BorderThickness="0"
-                                      FontSize="{DynamicResource EveFontSmall}" />
-                        <ToggleButton x:Name="StrategyWholePlan"
-                                      Content="{loc:T Optimizer.StrategyWholePlan}"
-                                      CornerRadius="8" Padding="12,5" BorderThickness="0"
-                                      FontSize="{DynamicResource EveFontSmall}" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
             <StackPanel Spacing="4">
                 <TextBlock Text="{loc:T Optimizer.CloneState}"
                            FontSize="{DynamicResource EveFontSmall}" FontWeight="SemiBold"
@@ -75,7 +57,37 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
+            <StackPanel Spacing="4">
+                <TextBlock Text="{loc:T Optimizer.SkillOrder}"
+                           FontSize="{DynamicResource EveFontSmall}" FontWeight="SemiBold"
+                           Foreground="{StaticResource EveTextSecondaryBrush}" />
+                <Border Background="{DynamicResource EveBackgroundMediumBrush}"
+                        CornerRadius="10" Padding="3" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <ToggleButton x:Name="SkillOrderMove" IsChecked="True"
+                                      Content="{loc:T Optimizer.SkillOrderMove}"
+                                      CornerRadius="8" Padding="12,5" BorderThickness="0"
+                                      FontSize="{DynamicResource EveFontSmall}"
+                                      ToolTip.Tip="{loc:T Optimizer.SkillOrderMoveTip}" />
+                        <ToggleButton x:Name="SkillOrderKeep"
+                                      Content="{loc:T Optimizer.SkillOrderKeep}"
+                                      CornerRadius="8" Padding="12,5" BorderThickness="0"
+                                      FontSize="{DynamicResource EveFontSmall}"
+                                      ToolTip.Tip="{loc:T Optimizer.SkillOrderKeepTip}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </StackPanel>
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock DockPanel.Dock="Left" Text="{loc:T Optimizer.Strategy}"
+                       FontSize="{DynamicResource EveFontSmall}" FontWeight="SemiBold"
+                       Foreground="{StaticResource EveTextSecondaryBrush}"
+                       VerticalAlignment="Center" Margin="2,0,12,0" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="VariantsPanel" Orientation="Horizontal" Spacing="8" />
+            </ScrollViewer>
+        </DockPanel>
 
         <!-- Headline: current → optimized · save · finish date -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource EveBackgroundMediumBrush}"

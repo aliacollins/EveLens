@@ -5,6 +5,7 @@
 
 using EveLens.Common.Helpers;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -34,7 +35,8 @@ namespace EveLens.Avalonia.Views.Dialogs
         private BasePlan? _analysisPlan;
         private BasePlan? _targetPlan;
         private Character? _character;
-        private RemapPlanningService.RemapProposal? _proposal;
+        private readonly List<(int Budget, RemapPlanningService.RemapProposal Proposal)> _variants = new();
+        private int _selectedVariant;
         private int _analysisVersion;
 
         /// <summary>Raised after a proposal has been applied so the editor can refresh once.</summary>
@@ -51,8 +53,8 @@ namespace EveLens.Avalonia.Views.Dialogs
             // the analysis reruns once per USER change (the suppress flag keeps the
             // programmatic uncheck/recheck from cascading — the successor of the old
             // "whole-plan card never comes back" event-order bug).
-            WireToggleGroup(new[] { StrategyAutoPlace, StrategyWholePlan });
             WireToggleGroup(new[] { CloneAuto, CloneOmega, CloneAlpha });
+            WireToggleGroup(new[] { SkillOrderMove, SkillOrderKeep });
         }
 
         private void WireToggleGroup(ToggleButton[] group)
@@ -78,7 +80,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                     }
                     _suppressToggles = false;
                     StyleToggleGroup(group);
-                    _ = RunAnalysisAsync(StrategyAutoPlace.IsChecked == true);
+                    _ = RunAnalysisAsync(SkillOrderMove.IsChecked == true);
                 };
             }
             StyleToggleGroup(group);
@@ -122,10 +124,10 @@ namespace EveLens.Avalonia.Views.Dialogs
             RemapsChipText.Text = string.Format(Loc.Get("Optimizer.RemapsAvailFmt"),
                 budget, timedAvailable ? 1 : 0, available);
 
-            _ = RunAnalysisAsync(autoPlace: StrategyAutoPlace.IsChecked == true);
+            _ = RunAnalysisAsync(SkillOrderMove.IsChecked == true);
         }
 
-        private async Task RunAnalysisAsync(bool autoPlace)
+        private async Task RunAnalysisAsync(bool allowReorder)
         {
             if (_analysisPlan == null || _character == null) return;
 
@@ -135,6 +137,9 @@ namespace EveLens.Avalonia.Views.Dialogs
             int version = ++_analysisVersion;
 
             ApplyButton.IsEnabled = false;
+            VariantsPanel.Children.Clear();
+            HeadlineRow.Children.Clear();
+            DetailsPanel.Children.Clear();
             ResultsPanel.Children.Clear();
             ResultsPanel.Children.Add(new TextBlock
             {
@@ -150,16 +155,24 @@ namespace EveLens.Avalonia.Views.Dialogs
                 // The optimizer brute-forces 14k attribute combinations per segment —
                 // off the UI thread. The plan object is not mutated by analysis.
                 var cloneOverride = SelectedCloneOverride;
-                var proposal = await Task.Run(() =>
-                    RemapPlanningService.ProposeAtAttributeBoundaries(
-                        _analysisPlan, autoPlace ? Math.Max(maxRemaps, 1) : 1,
-                        cloneOverride: cloneOverride));
+                var variants = await Task.Run(() =>
+                {
+                    var list = new List<(int Budget, RemapPlanningService.RemapProposal Proposal)>();
+                    for (int budget = 1; budget <= maxRemaps; budget++)
+                        list.Add((budget, RemapPlanningService.ProposeAtAttributeBoundaries(
+                            _analysisPlan, budget,
+                            cloneOverride: cloneOverride, allowReorder: allowReorder)));
+                    return list;
+                });
 
                 if (version != _analysisVersion)
                     return; // superseded by a newer strategy selection
 
-                _proposal = proposal;
-                RenderProposal(proposal);
+                _variants.Clear();
+                _variants.AddRange(variants);
+                _selectedVariant = _variants.Count - 1;
+                RenderVariants();
+                RenderSelected();
             }
             catch (Exception ex)
             {
@@ -176,13 +189,73 @@ namespace EveLens.Avalonia.Views.Dialogs
             }
         }
 
+        private void RenderVariants()
+        {
+            VariantsPanel.Children.Clear();
+            for (int i = 0; i < _variants.Count; i++)
+            {
+                var (budget, proposal) = _variants[i];
+                int index = i;
+                var chip = VariantChip(budget, proposal, i == _selectedVariant);
+                chip.PointerPressed += (_, _) => SelectVariant(index);
+                VariantsPanel.Children.Add(chip);
+            }
+        }
+
+        private void SelectVariant(int index)
+        {
+            if (index == _selectedVariant || index < 0 || index >= _variants.Count) return;
+            _selectedVariant = index;
+            RenderVariants();
+            RenderSelected();
+        }
+
+        private void RenderSelected()
+        {
+            var (budget, proposal) = _variants[_selectedVariant];
+            RenderProposal(proposal, budget);
+        }
+
+        private Border VariantChip(int budget, RemapPlanningService.RemapProposal proposal,
+            bool selected)
+        {
+            var stack = new StackPanel { Spacing = 2 };
+            string countLabel = budget == 1
+                ? Loc.Get("Optimizer.RemapCountOne")
+                : string.Format(Loc.Get("Optimizer.RemapCountFmt"), budget);
+            stack.Children.Add(Text(countLabel,
+                selected ? GoldBrush : Brushes.White,
+                FontScaleService.Small, FontWeight.SemiBold));
+
+            string result = FormatTime(proposal.OptimizedDuration);
+            if (proposal.TimeSaved > TimeSpan.Zero)
+                result += " · " + string.Format(Loc.Get("Optimizer.Saves"),
+                    FormatTime(proposal.TimeSaved));
+            stack.Children.Add(Text(result,
+                selected ? GreenBrush : DimBrush, FontScaleService.Caption));
+
+            return new Border
+            {
+                Background = selected
+                    ? new SolidColorBrush(Color.Parse("#FF2C2C4E"))
+                    : PanelBg,
+                CornerRadius = new global::Avalonia.CornerRadius(8),
+                Padding = new global::Avalonia.Thickness(12, 6),
+                BorderThickness = new global::Avalonia.Thickness(1),
+                BorderBrush = selected ? GoldBrush : Brushes.Transparent,
+                Cursor = new global::Avalonia.Input.Cursor(
+                    global::Avalonia.Input.StandardCursorType.Hand),
+                Child = stack,
+            };
+        }
+
         private int MaxRemapBudget()
         {
             return (_character?.RemapAvailability ?? RemapAvailability.TimedOnly)
                 .PlanningBudgetAt(DateTime.UtcNow);
         }
 
-        private void RenderProposal(RemapPlanningService.RemapProposal proposal)
+        private void RenderProposal(RemapPlanningService.RemapProposal proposal, int budget)
         {
             ResultsPanel.Children.Clear();
             HeadlineRow.Children.Clear();
@@ -215,6 +288,13 @@ namespace EveLens.Avalonia.Views.Dialogs
                     string.Format(Loc.Get("Optimizer.FinishFmt"),
                         PlanSchedule.CompletionDate(DateTime.UtcNow, proposal.OptimizedDuration)),
                     DimBrush, FontScaleService.Body));
+                if (proposal.ReorderedCount > 0)
+                {
+                    HeadlineRow.Children.Add(Text("|", DimBrush, FontScaleService.Body));
+                    HeadlineRow.Children.Add(Text(
+                        string.Format(Loc.Get("Optimizer.ReorderedFmt"), proposal.ReorderedCount),
+                        TealBrush, FontScaleService.Body));
+                }
             }
 
             if (!isImprovement)
@@ -268,7 +348,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                 int self = _cards.Count - 1;
                 int index = i;
                 card.PointerPressed += (_, _) =>
-                { SelectCard(self); ShowRemapDetails(proposal, index); };
+                { SelectCard(self); ShowRemapDetails(proposal, index, budget); };
                 ResultsPanel.Children.Add(TimelineRow(RailNode(GoldBrush), card));
             }
             // Default selection mirrors the default inspector content below.
@@ -280,7 +360,7 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             // Default inspector content: the first remap tells the story best.
             if (proposal.Remaps.Count > 0)
-                ShowRemapDetails(proposal, 0);
+                ShowRemapDetails(proposal, 0, budget);
             else
                 ShowKeepCurrentDetails(proposal);
 
@@ -395,7 +475,8 @@ namespace EveLens.Avalonia.Views.Dialogs
 
         /// <summary>The inspector for one proposed remap: why here, segment length,
         /// budget used, starts-after, and the affected-skills flyout.</summary>
-        private void ShowRemapDetails(RemapPlanningService.RemapProposal proposal, int index)
+        private void ShowRemapDetails(RemapPlanningService.RemapProposal proposal, int index,
+            int budget)
         {
             var remap = proposal.Remaps[index];
             DetailsPanel.Children.Clear();
@@ -427,7 +508,7 @@ namespace EveLens.Avalonia.Views.Dialogs
             DetailsPanel.Children.Add(DetailRow(Loc.Get("Optimizer.SegmentLength"),
                 FormatTime(remap.SegmentDuration), GreenBrush));
             DetailsPanel.Children.Add(DetailRow(Loc.Get("Optimizer.RemapsUsed"),
-                string.Format(Loc.Get("Optimizer.OfFmt"), index + 1, MaxRemapBudget()),
+                string.Format(Loc.Get("Optimizer.OfFmt"), index + 1, budget),
                 Brushes.White));
             if (!string.IsNullOrEmpty(remap.StartsAfter))
                 DetailsPanel.Children.Add(DetailRow(Loc.Get("Optimizer.StartsAfter"),
@@ -539,12 +620,13 @@ namespace EveLens.Avalonia.Views.Dialogs
 
         private void ApplyProposal()
         {
-            if (_targetPlan == null || _proposal == null) return;
+            if (_targetPlan == null || _selectedVariant < 0
+                || _selectedVariant >= _variants.Count) return;
 
             // Single atomic mutation — clears old remap points, writes the proposal.
             // Applied to the REAL plan; remap points carry to the display plan on refresh
             // (matched by skill+level).
-            RemapPlanningService.Apply(_targetPlan, _proposal);
+            RemapPlanningService.Apply(_targetPlan, _variants[_selectedVariant].Proposal);
             // Record the clone this schedule was computed FOR: applying an Omega
             // what-if on an Alpha character must leave a verdict that says Omega.
             _targetPlan.OptimizedForClone =
