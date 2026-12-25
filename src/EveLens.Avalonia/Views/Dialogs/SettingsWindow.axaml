@@ -563,6 +563,18 @@
                             <ComboBox x:Name="MarketPriceProviderCombo" Grid.Column="1"
                                       Width="200" FontSize="{DynamicResource EveFontBody}" VerticalAlignment="Center" />
                         </Grid>
+
+                        <!-- Planned Learned Skills -->
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel>
+                                <TextBlock x:Name="PlannedLearnedSkillsLabel" Text="Planned Learned Skills" FontSize="{DynamicResource EveFontBody}" />
+                                <TextBlock x:Name="PlannedLearnedSkillsDesc" Text="What happens to plan entries for skill levels the character has already learned."
+                                           TextWrapping="Wrap" FontSize="{DynamicResource EveFontSmall}"
+                                           Foreground="{DynamicResource EveTextSecondaryBrush}" />
+                            </StackPanel>
+                            <ComboBox x:Name="PlannedLearnedSkillsCombo" Grid.Column="1"
+                                      Width="200" FontSize="{DynamicResource EveFontBody}" VerticalAlignment="Center" />
+                        </Grid>
                     </StackPanel>
 
                     <!-- ═══════════════════════════════════════ -->

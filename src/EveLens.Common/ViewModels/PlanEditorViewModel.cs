@@ -158,11 +158,6 @@ namespace EveLens.Common.ViewModels
         }
 
         /// <summary>
-        /// Gets whether the plan contains obsolete entries (skills already trained).
-        /// </summary>
-        public bool ContainsObsoleteEntries => _plan?.ContainsObsoleteEntries ?? false;
-
-        /// <summary>
         /// Gets whether the plan contains invalid entries.
         /// </summary>
         public bool ContainsInvalidEntries => _plan?.ContainsInvalidEntries ?? false;
@@ -261,15 +256,6 @@ namespace EveLens.Common.ViewModels
             UpdateStatistics();
         }
 
-        /// <summary>
-        /// Clears obsolete entries using the specified policy.
-        /// </summary>
-        public void ClearObsoleteEntries(ObsoleteRemovalPolicy policy)
-        {
-            _plan?.CleanObsoleteEntries(policy);
-            UpdateDisplayPlan();
-        }
-
         #endregion
 
 
@@ -311,7 +297,6 @@ namespace EveLens.Common.ViewModels
             UpdateStatistics();
 
             OnPropertyChanged(nameof(DisplayPlan));
-            OnPropertyChanged(nameof(ContainsObsoleteEntries));
             OnPropertyChanged(nameof(ContainsInvalidEntries));
         }
 

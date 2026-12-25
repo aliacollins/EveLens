@@ -12,6 +12,7 @@ using EveLens.Common.Constants;
 using EveLens.Common.Data;
 using EveLens.Common.Enumerations;
 using EveLens.Common.Enumerations.CCPAPI;
+using EveLens.Common.Enumerations.UISettings;
 using EveLens.Common.Extensions;
 using EveLens.Common.Interfaces;
 using EveLens.Common.Models.Collections;
@@ -963,6 +964,12 @@ namespace EveLens.Common.Models
             }
 
             UpdateMasteries();
+
+            if (Settings.UI.PlanWindow.PlannedLearnedSkills == PlannedLearnedSkills.Remove)
+            {
+                foreach (Plan plan in Plans.ToList())
+                    plan.CleanObsoleteEntries();
+            }
         }
 
         /// <summary>

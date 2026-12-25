@@ -228,6 +228,10 @@ Settings.ClockSync = 时钟同步
 Settings.ClockSyncDesc = 启动时验证系统时钟是否同步。
 Settings.MarketPriceProvider = 市场价格来源
 Settings.MarketPriceProviderDesc = 市场价格查询来源。
+Settings.PlannedLearnedSkills = 已学技能规划
+Settings.PlannedLearnedSkillsDesc = 角色已学会的技能等级在训练计划中的处理方式。
+Settings.PlannedLearnedSkillsKeep = 保留
+Settings.PlannedLearnedSkillsRemove = 移除
 
 # Settings — 网络
 Settings.NetworkDesc = 配置代理和SSO凭据。
