@@ -6,8 +6,10 @@
 using System;
 using System.Linq;
 using EveLens.Common.Enumerations;
+using EveLens.Common.Helpers;
 using EveLens.Common.Models;
 using EveLens.Common.Services;
+using EveLens.Common.ViewModels;
 using EveLens.Tests.TestDoubles;
 using FluentAssertions;
 using Xunit;
@@ -144,6 +146,27 @@ namespace EveLens.Tests.Services
         }
 
         [Fact]
+        public void Propose_EveryBudgetVariant_IsMonotonicAndWithinBudget()
+        {
+            var plan = CreateMixedAttributePlan(out _);
+
+            TimeSpan prev = TimeSpan.Zero;
+            for (int budget = 1; budget <= 3; budget++)
+            {
+                var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(
+                    plan, budget, minSegmentDays: 0);
+
+                if (budget > 1)
+                    proposal.OptimizedDuration.Should().BeLessThanOrEqualTo(
+                        prev + TimeSpan.FromHours(2),
+                        $"budget {budget} must not train slower than budget {budget - 1}");
+                proposal.Remaps.Count.Should().BeLessThanOrEqualTo(budget + 1,
+                    $"budget {budget} places at most {budget} remaps");
+                prev = proposal.OptimizedDuration;
+            }
+        }
+
+        [Fact]
         public void Propose_SingleRemapBudget_MayPlaceItMidPlan()
         {
             // With one remap, "train the prefix on current attributes, remap at the
@@ -207,6 +230,236 @@ namespace EveLens.Tests.Services
 
             plan.Count(e => e.Remapping != null).Should().Be(proposal.Remaps.Count,
                 "Apply clears stale remap points — no leftovers from previous experiments");
+        }
+
+        private static void SetAttributeBase(CCPCharacter character, EveAttribute attribute, long value)
+        {
+            ((CharacterAttribute)character[attribute]).Base = value;
+        }
+
+        [Fact]
+        public void Propose_ReordersSkills_WhenMovingThemBeatsAnyFixedOrder()
+        {
+            // A MEM/INT skill queued behind PER/WIL training pays the compromise spread
+            // of the phase it lands in, even though the character's current INT/MEM
+            // spread is optimal for it. Reordering reaches the true optimum — the
+            // fixed-order DP could only move remaps, never skills.
+            var character = PlanTestFixture.CreateTestCharacter();
+            SetAttributeBase(character, EveAttribute.Intelligence, 21);
+            SetAttributeBase(character, EveAttribute.Memory, 27);
+            // PER/WIL/CHA stay at the fixture default: Gunnery (PER/WIL) trains slower
+            // on current attributes than Industry (MEM/INT) does — moving Industry ahead
+            // of the remap is what wins.
+
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            plan.PlanTo(PlanTestFixture.GetSkill("Gunnery"), 4);
+            plan.PlanTo(PlanTestFixture.GetSkill("Industry"), 4);
+
+            var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(plan, maxRemaps: 1);
+
+            proposal.OptimizedOrder.Should().NotBeNull("reordering is what wins here");
+            proposal.ReorderedCount.Should().Be(plan.Count,
+                "every entry changes position in the proposed order");
+
+            var order = proposal.OptimizedOrder!.ToList();
+            int lastIndustry = order.FindLastIndex(e => e.Skill.Name == "Industry");
+            int firstGunnery = order.FindIndex(e => e.Skill.Name == "Gunnery");
+            firstGunnery.Should().BeGreaterThan(lastIndustry,
+                "Industry (optimal on current attributes) must train before the remap");
+
+            proposal.Remaps.Should().HaveCount(1);
+            proposal.Remaps[0].Skill.Name.Should().Be("Gunnery",
+                "the single remap belongs to the Gunnery phase");
+
+            // Industry at its optimal current spread beats any fixed order: Gunnery on
+            // current attributes is the bottleneck the fixed-order algorithm never removes.
+            proposal.OptimizedDuration.Should().BeLessThan(proposal.CurrentDuration * 0.85);
+        }
+
+        [Fact]
+        public void Propose_FixedOrderMode_OptimizesRemapsWithoutMovingSkills()
+        {
+            // Fixed-order mode: remaps and spreads are optimized, the plan order is
+            // preserved. Same fixture as the reorder test — there, moving wins.
+            var character = PlanTestFixture.CreateTestCharacter();
+            SetAttributeBase(character, EveAttribute.Intelligence, 21);
+            SetAttributeBase(character, EveAttribute.Memory, 27);
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            plan.PlanTo(PlanTestFixture.GetSkill("Gunnery"), 4);
+            plan.PlanTo(PlanTestFixture.GetSkill("Industry"), 4);
+
+            var fixedOrder = RemapPlanningService.ProposeAtAttributeBoundaries(
+                plan, maxRemaps: 1, allowReorder: false);
+            var joint = RemapPlanningService.ProposeAtAttributeBoundaries(
+                plan, maxRemaps: 1, allowReorder: true);
+
+            fixedOrder.OptimizedOrder.Should().BeNull(
+                "fixed-order mode never moves skills");
+            fixedOrder.ReorderedCount.Should().Be(0);
+            fixedOrder.OptimizedDuration.Should().BeGreaterThan(joint.OptimizedDuration,
+                "moving Industry ahead of the remap is what wins on this fixture");
+
+            RemapPlanningService.ClearRemaps(plan);
+            RemapPlanningService.Apply(plan, fixedOrder);
+            var expectedOrder = new[]
+            {
+                "Gunnery 1", "Gunnery 2", "Gunnery 3", "Gunnery 4",
+                "Industry 1", "Industry 2", "Industry 3", "Industry 4",
+            };
+            plan.Where(e => e.Skill != null).Select(e => $"{e.Skill.Name} {e.Level}").ToList()
+                .Should().Equal(expectedOrder,
+                    "applying a fixed-order proposal must preserve the plan order");
+        }
+
+        [Fact]
+        public void Apply_ReordersThePlan_AndTrainsInOptimizedTime()
+        {
+            var character = PlanTestFixture.CreateTestCharacter();
+            SetAttributeBase(character, EveAttribute.Intelligence, 21);
+            SetAttributeBase(character, EveAttribute.Memory, 27);
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            plan.PlanTo(PlanTestFixture.GetSkill("Gunnery"), 4);
+            plan.PlanTo(PlanTestFixture.GetSkill("Industry"), 4);
+
+            var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(plan, maxRemaps: 1);
+            proposal.OptimizedOrder.Should().NotBeNull();
+            var expectedOrder = proposal.OptimizedOrder!
+                .Select(e => $"{e.Skill.Name} {e.Level}").ToList();
+
+            RemapPlanningService.Apply(plan, proposal);
+
+            plan.Where(e => e.Skill != null).Select(e => $"{e.Skill.Name} {e.Level}").ToList()
+                .Should().Equal(expectedOrder, "Apply writes the optimized order into the plan");
+            plan.SortingPreferences.Criteria.Should().Be(PlanEntrySort.None,
+                "saved sort state must not re-sort the optimized order away on refresh");
+
+            // The applied plan must actually train in the promised time — the same
+            // scratchpad arithmetic the plan editor uses.
+            var scratch = new CharacterScratchpad(plan.Character);
+            scratch.TrainEntries(plan.Where(e => e.Skill != null), applyRemappingPoints: true);
+            scratch.TrainingTime.Should().BeCloseTo(proposal.OptimizedDuration, TimeSpan.FromMinutes(1));
+        }
+
+        [Fact]
+        public void Propose_KeepsPrerequisiteEntriesBeforeDependents_InOptimizedOrder()
+        {
+            // Electronics Upgrades (INT/MEM) needs CPU Management II and Power Grid
+            // Management II first. However the optimizer reorders phases, a prerequisite
+            // entry must never train after the skill that needs it.
+            var character = PlanTestFixture.CreateTestCharacter();
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            plan.PlanTo(PlanTestFixture.GetSkill("CPU Management"), 2);
+            plan.PlanTo(PlanTestFixture.GetSkill("Power Grid Management"), 2);
+            plan.PlanTo(PlanTestFixture.GetSkill("Electronics Upgrades"), 3);
+            plan.PlanTo(PlanTestFixture.GetSkill("Gunnery"), 4);
+
+            var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(plan, maxRemaps: 2);
+
+            var order = (proposal.OptimizedOrder ?? plan.ToList()).ToList();
+            int indexOf(string skillName, long level) =>
+                order.FindIndex(e => e.Skill.Name == skillName && e.Level == level);
+
+            int euIndex = indexOf("Electronics Upgrades", 3);
+            euIndex.Should().BeGreaterThan(-1);
+            indexOf("CPU Management", 2).Should().BeLessThan(euIndex,
+                "CPU Management II is an Electronics Upgrades prerequisite");
+            indexOf("Power Grid Management", 2).Should().BeLessThan(euIndex,
+                "Power Grid Management II is an Electronics Upgrades prerequisite");
+
+            // And the reordered plan must still be trainable end to end.
+            RemapPlanningService.Apply(plan, proposal);
+            var scratch = new CharacterScratchpad(plan.Character);
+            scratch.TrainEntries(plan.Where(e => e.Skill != null), applyRemappingPoints: true);
+            scratch.TrainingTime.Should().BeCloseTo(proposal.OptimizedDuration, TimeSpan.FromMinutes(1));
+        }
+
+        [Fact]
+        public void Apply_FromDisplayPlanClone_KeepsPlanUnique()
+        {
+            var plan = CreateMixedAttributePlan(out var character);
+            int uniqueCount = plan.Count;
+
+            // Mirror the UI: the optimizer analyzes a display clone of the plan.
+            var display = new Plan(character);
+            display.RebuildPlanFrom(plan, preserveOldEntries: true);
+
+            var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(display, maxRemaps: 1);
+            RemapPlanningService.Apply(plan, proposal);
+
+            plan.Count.Should().Be(uniqueCount,
+                "display entries are clones -- applying must not duplicate the plan");
+            plan.Count(e => e.Remapping != null).Should().Be(proposal.Remaps.Count);
+        }
+
+        [Fact]
+        public void Apply_RepeatedCycles_DoNotStackRemapsOrGrowThePlan()
+        {
+            var plan = CreateMixedAttributePlan(out var character);
+            int uniqueCount = plan.Count;
+            var display = new Plan(character);
+            display.RebuildPlanFrom(plan, preserveOldEntries: true);
+
+            for (int cycle = 0; cycle < 3; cycle++)
+            {
+                var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(display, maxRemaps: 1);
+                RemapPlanningService.Apply(plan, proposal);
+                plan.Count(e => e.Remapping != null).Should().Be(proposal.Remaps.Count,
+                    "each apply replaces the remaps instead of stacking on top");
+                display.RebuildPlanFrom(plan, preserveOldEntries: true);
+            }
+
+            plan.Count.Should().Be(uniqueCount,
+                "repeated optimize-apply cycles must not grow the plan");
+        }
+
+        [Fact]
+        public void Apply_ThroughViewModel_DisplayPlanCarriesTheRemaps()
+        {
+            var plan = CreateMixedAttributePlan(out _);
+            int uniqueCount = plan.Count;
+            using var vm = new PlanEditorViewModel(new EventAggregator());
+            vm.Plan = plan;
+
+            // The optimizer analyzes the display plan (clones of the plan) and applies
+            // to the real plan -- the same wiring as the UI.
+            var proposal = RemapPlanningService.ProposeAtAttributeBoundaries(vm.DisplayPlan!, maxRemaps: 1);
+            RemapPlanningService.Apply(plan, proposal);
+
+            // Mirror the Applied handler: rebuild the display from the real plan.
+            vm.UpdateDisplayPlan();
+
+            plan.Count.Should().Be(uniqueCount, "the plan must stay unique");
+            foreach (var remap in proposal.Remaps)
+            {
+                var entry = vm.DisplayPlan!.GetEntry(remap.Skill, remap.Level);
+                entry.Should().NotBeNull();
+                entry!.Remapping.Should().NotBeNull(
+                    "the display plan must show the applied remap -- it drives the main window times");
+            }
+        }
+
+        [Fact]
+        public void Propose_AfterRemapsApplied_FewerRemapVariants_ReportTrueTime_NotClampedToCurrent()
+        {
+            // Regression (variant dialog): once the plan carries applied remaps, the
+            // optimizer's safety net compared a from-scratch proposal against the
+            // with-remaps current and clamped every slower variant to it -- so the
+            // 1- and 2-remap chips all showed the 3-remap time and the proposal was
+            // emptied. The yardstick must be the no-remap floor, not the current.
+            var plan = CreateMixedAttributePlan(out var character);
+            var display = new Plan(character);
+            display.RebuildPlanFrom(plan, preserveOldEntries: true);
+
+            var full = RemapPlanningService.ProposeAtAttributeBoundaries(display, maxRemaps: 3);
+            RemapPlanningService.Apply(plan, full);
+            display.RebuildPlanFrom(plan, preserveOldEntries: true);
+
+            var one = RemapPlanningService.ProposeAtAttributeBoundaries(display, maxRemaps: 1);
+
+            one.CurrentIncludesRemaps.Should().BeTrue("the display plan now trains with applied remaps");
+            one.OptimizedDuration.Should().BeGreaterThan(one.CurrentDuration,
+                "a 1-remap plan cannot match the 3-remap current -- it must report its true, slower time");
+            one.Remaps.Should().NotBeEmpty("the honest 1-remap schedule must survive, not be cleared to zero");
         }
     }
 }

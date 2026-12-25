@@ -122,5 +122,45 @@ namespace EveLens.Tests.Models
             plan.Name.Should().Be("Quick Plan");
             plan.Count.Should().Be(0);
         }
+
+        [Fact]
+        public void RebuildPlanFrom_DuplicateEntries_KeepsOnePerSkillLevel()
+        {
+            PlanTestFixture.EnsureStaticSkillsLoaded();
+            var character = PlanTestFixture.CreateTestCharacter();
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            var skill = PlanTestFixture.GetSkill("Spaceship Command");
+            plan.PlanTo(skill, 3);
+            plan.PlanTo(PlanTestFixture.GetSkill("Navigation"), 2);
+
+            int uniqueCount = plan.Count;
+            var withDuplicates = plan.ToList();
+            withDuplicates.Add(withDuplicates.First(e => e.Skill == skill && e.Level == 3).Clone(plan));
+
+            plan.RebuildPlanFrom(withDuplicates);
+
+            plan.Count.Should().Be(uniqueCount);
+            plan.Count(e => e.Skill == skill && e.Level == 3).Should().Be(1);
+        }
+
+        [Fact]
+        public void RebuildPlanFrom_PreserveOldEntries_DuplicateEntries_KeepsOnePerSkillLevel()
+        {
+            PlanTestFixture.EnsureStaticSkillsLoaded();
+            var character = PlanTestFixture.CreateTestCharacter();
+            var plan = PlanTestFixture.CreateTestPlan(character);
+            var skill = PlanTestFixture.GetSkill("Spaceship Command");
+            plan.PlanTo(skill, 3);
+            plan.PlanTo(PlanTestFixture.GetSkill("Navigation"), 2);
+
+            int uniqueCount = plan.Count;
+            var withDuplicates = plan.ToList();
+            withDuplicates.Add(withDuplicates.First(e => e.Skill == skill && e.Level == 3).Clone(plan));
+
+            plan.RebuildPlanFrom(withDuplicates, preserveOldEntries: true);
+
+            plan.Count.Should().Be(uniqueCount);
+            plan.Count(e => e.Skill == skill && e.Level == 3).Should().Be(1);
+        }
     }
 }

@@ -243,8 +243,15 @@ namespace EveLens.Common.Models
         {
             entry.ThrowIfNull(nameof(entry));
 
+            // A plan holds at most one entry per (skill, level): m_lookup can only
+            // represent one, and duplicates double-count training time. Replace.
+            long index = entry.Skill.ArrayIndex * 5 + entry.Level - 1;
+            PlanEntry existing = m_lookup[index];
+            if (existing != null)
+                Items.Remove(existing);
+
             Items.Add(entry);
-            m_lookup[entry.Skill.ArrayIndex * 5 + entry.Level - 1] = entry;
+            m_lookup[index] = entry;
             OnChanged(PlanChange.All);
         }
 

@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The plan editor shows how many SP the selected skill needs to reach its target level. Thanks to Nivalux (#183).
 
+### Changed
+
+- The attribute optimizer now offers both modes via a "Skill order" toggle: **Move skills** (default) reorders the plan when moving skills across remaps saves more time; "Apply to Plan" writes the optimized order and resets the saved sort. **Keep order** optimizes only remap timing and spreads, preserving the plan's order.
+- The attribute optimizer no longer makes you pick a strategy before computing: it now calculates the best schedule for every remap count available to the character (1 up to all) and shows all variants side by side with their optimized time and savings. Select a variant to see where its remaps land and apply it -- comparing remap counts (e.g. 2 vs 3) is a single click.
+
 ### Security
 
 - Package EveLens with .NET 10.0.16, Microsoft.Bcl.Cryptography 10.0.16 and YamlDotNet 18.1.2. Pin and audit the desktop application, tests, build utilities and report service dependencies.
@@ -18,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The attribute optimizer no longer misses the true minimum training time on plans that interleave attribute families: a skill whose attributes fit a different phase (e.g. a MEM/INT skill queued behind PER/WIL training) now trains under the spread that suits it instead of the compromise spread of the phase it landed in.
+- Applying the attribute optimizer no longer duplicates plan entries or stacks remap points on repeated applies. A plan now holds at most one entry per skill level no matter where skills are imported from.
 - Repeated clipboard and file imports keep higher levels already in the plan. Thanks to Nivalux (#186).
 
 ## [1.5.5] - 2026-11-26

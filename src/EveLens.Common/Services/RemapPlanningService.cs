@@ -9,17 +9,19 @@ using System.Collections.Generic;
 using System.Linq;
 using EveLens.Common.Data;
 using EveLens.Common.Enumerations;
+using EveLens.Common.Enumerations.UISettings;
 using EveLens.Common.Helpers;
 using EveLens.Common.Models;
 
 namespace EveLens.Common.Services
 {
     /// <summary>
-    /// Plans WHERE neural remap points should go in a skill plan and computes the optimized
-    /// attribute spread for each resulting segment. Pure computation — mutates nothing; the
-    /// Optimize Attributes window applies the returned proposal atomically on user confirm.
-    /// This is the "auto-insert remaps at attribute-focus boundaries" capability old EVEMon
-    /// had, requested in Issue #71.
+    /// Plans WHERE neural remap points should go in a skill plan, computes the best
+    /// attribute spread per phase, and proposes a plan reordering when moving skills
+    /// across remaps saves time. Pure computation — mutates nothing; the Optimize
+    /// Attributes window applies the returned proposal on user confirm. This is the
+    /// "auto-insert remaps at attribute-focus boundaries" capability old EVEMon had,
+    /// requested in Issue #71.
     /// </summary>
     public static class RemapPlanningService
     {
@@ -86,14 +88,23 @@ namespace EveLens.Common.Services
             /// card's "Navigation IV → Science V" range line.</summary>
             public string PrefixFirstSkill { get; init; } = string.Empty;
             public string PrefixLastSkill { get; init; } = string.Empty;
+
+            /// <summary>
+            /// Optimized training order, or null when the plan order is kept (no remaps
+            /// proposed, or reordering gains nothing).
+            /// </summary>
+            public IReadOnlyList<PlanEntry>? OptimizedOrder { get; init; }
+
+            /// <summary>
+            /// Number of entries that change position versus the plan order. Zero when
+            /// <see cref="OptimizedOrder"/> is null.
+            /// </summary>
+            public int ReorderedCount { get; init; }
         }
 
         /// <summary>
-        /// Proposes remap placements at attribute-focus boundaries. The plan is scanned in
-        /// order; a boundary is where the dominant primary attribute of the upcoming window
-        /// of training time changes. Each segment must be at least
-        /// <paramref name="minSegmentDays"/> long — a remap is locked for a year in EVE, so
-        /// splitting a 20-day block is never worth one.
+        /// Proposes the fastest legal training schedule: remap placements, the best
+        /// attribute spread per phase, and — when beneficial — a reordering of the plan.
         /// </summary>
         /// <param name="plan">The plan to analyze (not modified).</param>
         /// <param name="maxRemaps">Maximum remap points to place (the character's available
@@ -101,19 +112,24 @@ namespace EveLens.Common.Services
         /// <param name="minSegmentDays">Minimum days of training per segment.</param>
         /// <param name="cloneOverride">Optional what-if clone state: analyze as Alpha or
         /// Omega regardless of the character's actual status. Null follows the character.</param>
+        /// <param name="allowReorder">When true (default), skills may move across remaps
+        /// to the phase that suits them best. When false, only remap placement and
+        /// spreads are optimized; the plan's order is preserved.</param>
         public static RemapProposal ProposeAtAttributeBoundaries(
             BasePlan plan, int maxRemaps, double minSegmentDays = 30,
-            AccountStatusMode? cloneOverride = null)
+            AccountStatusMode? cloneOverride = null, bool allowReorder = true)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
 
             var entries = plan.Where(e => e.Skill != null).ToList();
-            var proposal = BuildSegments(plan, entries, maxRemaps, minSegmentDays, cloneOverride);
+            var proposal = BuildSegments(plan, entries, maxRemaps, minSegmentDays,
+                cloneOverride, allowReorder);
             return proposal;
         }
 
         private static RemapProposal BuildSegments(BasePlan plan, List<PlanEntry> entries,
-            int maxRemaps, double minSegmentDays, AccountStatusMode? cloneOverride)
+            int maxRemaps, double minSegmentDays, AccountStatusMode? cloneOverride,
+            bool allowReorder)
         {
             // Baseline: EXACTLY what the plan editor's total shows — implants applied AND
             // existing remap points honored. Training the raw entries without remaps gave a
@@ -131,6 +147,15 @@ namespace EveLens.Common.Services
             var currentScratch = new CharacterScratchpad(baseScratchpad);
             currentScratch.TrainEntries(entries, applyRemappingPoints: true);
             TimeSpan currentDuration = currentScratch.TrainingTime;
+
+            // No-remap floor: what these entries take with zero remap points applied.
+            // Whether a from-scratch proposal is worth keeping is judged against THIS,
+            // not currentDuration -- the current already benefits from applied remaps,
+            // and measuring against it clamped every smaller-budget variant down to the
+            // with-remaps current time (all variants showed the same duration).
+            var cleanScratch = new CharacterScratchpad(baseScratchpad);
+            cleanScratch.TrainEntries(entries, applyRemappingPoints: false);
+            TimeSpan cleanDuration = cleanScratch.TrainingTime;
 
             // ── Global optimization (issue #122, round two) ─────────────────────
             //
@@ -312,44 +337,323 @@ namespace EveLens.Common.Services
                 }
             }
 
-            // Fewest remaps within EPSILON of the true optimum: a remap locks for a
+            // ── Joint optimization: remap placement × plan order ──
+            //
+            // The DP above prices the best fixed schedule: plan order preserved, remaps
+            // cutting contiguous segments. Plan order is not sacred — a skill whose
+            // attribute pair fits another phase can move across the remaps. For each
+            // budget r the DP solution is refined by alternating spread re-optimization
+            // with prerequisite-safe reassignment, keeping only improving states, so the
+            // result never loses to the fixed-order DP. allowReorder = false skips the
+            // refinement: remaps and spreads only.
+
+            int N = entries.Count;
+
+            var entryPair = new int[N];
+            var entryGroup = new int[N];
+            for (int g = 0; g < groups.Count; g++)
+                for (int e = groups[g].Start; e < groups[g].End; e++)
+                    entryGroup[e] = g;
+            for (int e = 0; e < N; e++)
+                entryPair[e] = pairIndex[(entries[e].Skill.PrimaryAttribute,
+                    entries[e].Skill.SecondaryAttribute)];
+
+            // Prerequisite edges: a provider must not land in a later phase than its
+            // dependent. The topological order below covers manually reordered plans.
+            var providerBySkillLevel = new Dictionary<(StaticSkill, long), int>();
+            for (int e = 0; e < N; e++)
+                providerBySkillLevel.TryAdd((entries[e].Skill, entries[e].Level), e);
+            var edges = new List<(int Provider, int Dependent)>();
+            for (int i = 0; i < N; i++)
+            {
+                foreach (StaticSkillLevel prereq in entries[i].Skill.Prerequisites)
+                {
+                    if (providerBySkillLevel.TryGetValue((prereq.Skill, prereq.Level), out int j))
+                        edges.Add((j, i));
+                }
+            }
+
+            var predLists = new List<int>[N];
+            var succLists = new List<int>[N];
+            for (int e = 0; e < N; e++) { predLists[e] = new List<int>(); succLists[e] = new List<int>(); }
+            var inDegree = new int[N];
+            foreach (var (j, i) in edges)
+            {
+                succLists[j].Add(i);
+                predLists[i].Add(j);
+                inDegree[i]++;
+            }
+            var topo = new List<int>(N);
+            var ready = new Queue<int>();
+            for (int e = 0; e < N; e++)
+                if (inDegree[e] == 0) ready.Enqueue(e);
+            while (ready.Count > 0)
+            {
+                int e = ready.Dequeue();
+                topo.Add(e);
+                foreach (int s in succLists[e])
+                    if (--inDegree[s] == 0) ready.Enqueue(s);
+            }
+            if (topo.Count < N)   // prereq cycle in a corrupt plan: fall back to plan order
+            {
+                topo.Clear();
+                for (int e = 0; e < N; e++) topo.Add(e);
+            }
+
+            List<int> BacktrackCuts(int r)
+            {
+                var cuts = new List<int>();
+                int rr = r, j = G;
+                while (rr > 0)
+                {
+                    int i = from[rr, j];
+                    if (i < 0) { rr--; continue; }   // inherited: this level added no split
+                    cuts.Add(i);
+                    j = i;
+                    rr--;
+                }
+                cuts.Reverse();
+                return cuts;
+            }
+
+            (double Total, int[] Assign, int[] Spreads) JointOptimize(int r)
+            {
+                var assign = new int[N];
+                var spreadIdx = new int[r + 1];
+                for (int p = 0; p <= r; p++) spreadIdx[p] = -1;
+
+                if (r > 0 && N > 0)
+                {
+                    // DP starting point: cuts become phase boundaries, each phase keeps
+                    // its optimal spread.
+                    List<int> cuts = BacktrackCuts(r);
+                    for (int e = 0; e < N; e++)
+                    {
+                        int g = entryGroup[e];
+                        int phase = 0;
+                        foreach (int c in cuts)
+                            if (c <= g) phase++;
+                        assign[e] = phase;
+                    }
+                    int segments = Math.Min(r, cuts.Count);
+                    for (int p = 1; p <= segments; p++)
+                        spreadIdx[p] = bestSpread[cuts[p - 1], p < cuts.Count ? cuts[p] : G];
+                }
+
+                if (!allowReorder)
+                    return (dp[r, G], assign, spreadIdx);
+
+                var hours = new double[r + 1][];
+                for (int p = 0; p <= r; p++) hours[p] = new double[N];
+
+                double HoursForSpread(int s, double[] memberSp)
+                {
+                    double[] rates = spreadRates[s];
+                    double h = 0;
+                    for (int q = 0; q < pairCount; q++)
+                    {
+                        if (memberSp[q] <= 0) continue;
+                        if (rates[q] > 0) h += memberSp[q] / rates[q];
+                        else return double.MaxValue;
+                    }
+                    return h;
+                }
+
+                void RebuildHours()
+                {
+                    for (int p = 0; p <= r; p++)
+                    {
+                        // A phase without a spread yet prices at current attributes.
+                        double[] rates = p == 0 || spreadIdx[p] < 0
+                            ? currentRates : spreadRates[spreadIdx[p]];
+                        for (int e = 0; e < N; e++)
+                            hours[p][e] = rates[entryPair[e]] > 0
+                                ? entrySp[e] / rates[entryPair[e]]
+                                : double.MaxValue;
+                    }
+                }
+
+                double TotalHours()
+                {
+                    double total = 0;
+                    for (int e = 0; e < N; e++) total += hours[assign[e]][e];
+                    return total;
+                }
+
+                bool SpreadStep()
+                {
+                    bool changed = false;
+                    var memberSp = new double[pairCount];
+                    for (int p = 1; p <= r; p++)
+                    {
+                        Array.Clear(memberSp, 0, pairCount);
+                        bool hasMembers = false;
+                        for (int e = 0; e < N; e++)
+                            if (assign[e] == p) { memberSp[entryPair[e]] += entrySp[e]; hasMembers = true; }
+                        if (!hasMembers) continue;
+
+                        int bestS = spreadIdx[p];
+                        double bestH = bestS >= 0 ? HoursForSpread(bestS, memberSp) : double.MaxValue;
+                        for (int s = 0; s < spreads.Count; s++)
+                        {
+                            if (s == bestS) continue;
+                            double h = HoursForSpread(s, memberSp);
+                            if (h < bestH - 1e-12) { bestH = h; bestS = s; }
+                        }
+                        if (bestS != spreadIdx[p]) { spreadIdx[p] = bestS; changed = true; }
+                    }
+                    return changed;
+                }
+
+                bool AssignmentStep()
+                {
+                    // Unconstrained: every entry to its fastest phase (ties → earlier).
+                    var uncon = new int[N];
+                    for (int e = 0; e < N; e++)
+                    {
+                        int bestP = 0;
+                        double bestH = hours[0][e];
+                        for (int p = 1; p <= r; p++)
+                            if (hours[p][e] < bestH - 1e-12) { bestH = hours[p][e]; bestP = p; }
+                        uncon[e] = bestP;
+                    }
+                    bool feasible = true;
+                    foreach (var (j, i) in edges)
+                        if (uncon[j] > uncon[i]) { feasible = false; break; }
+
+                    if (feasible)
+                    {
+                        bool changed = false;
+                        for (int e = 0; e < N; e++)
+                            if (uncon[e] != assign[e]) { assign[e] = uncon[e]; changed = true; }
+                        return changed;
+                    }
+
+                    // Conflicting prerequisites: greedy topological assignment (providers
+                    // first), then single-entry local moves within [maxPred, minSucc].
+                    bool moved = false;
+                    foreach (int e in topo)
+                    {
+                        int minP = 0;
+                        foreach (int j in predLists[e])
+                            if (assign[j] > minP) minP = assign[j];
+                        int bestP = minP;
+                        double bestH = hours[minP][e];
+                        for (int p = minP + 1; p <= r; p++)
+                            if (hours[p][e] < bestH - 1e-12) { bestH = hours[p][e]; bestP = p; }
+                        if (assign[e] != bestP) moved = true;
+                        assign[e] = bestP;
+                    }
+
+                    bool improved = true;
+                    int passes = 0;
+                    while (improved && passes++ < 50)
+                    {
+                        improved = false;
+                        foreach (int e in topo)
+                        {
+                            int lo = 0, hi = r;
+                            foreach (int j in predLists[e]) if (assign[j] > lo) lo = assign[j];
+                            foreach (int s in succLists[e]) if (assign[s] < hi) hi = assign[s];
+                            if (lo > hi) continue;
+                            int cur = assign[e];
+                            int bestP = cur;
+                            double bestH = hours[cur][e];
+                            for (int p = lo; p <= hi; p++)
+                                if (p != cur && hours[p][e] < bestH - 1e-12) { bestH = hours[p][e]; bestP = p; }
+                            if (bestP != cur) { assign[e] = bestP; improved = true; moved = true; }
+                        }
+                    }
+                    return moved;
+                }
+
+                RebuildHours();
+                double bestTotal = TotalHours();
+                var bestAssign = (int[])assign.Clone();
+                var bestSpreadIdx = (int[])spreadIdx.Clone();
+                for (int iter = 0; iter < 30; iter++)
+                {
+                    bool spreadsChanged = SpreadStep();
+                    RebuildHours();
+                    bool assignChanged = AssignmentStep();
+                    if (!spreadsChanged && !assignChanged) break;
+                    double total = TotalHours();
+                    if (total < bestTotal - 1e-9)
+                    {
+                        bestTotal = total;
+                        bestAssign = (int[])assign.Clone();
+                        bestSpreadIdx = (int[])spreadIdx.Clone();
+                    }
+                }
+                return (bestTotal, bestAssign, bestSpreadIdx);
+            }
+
+            var joint = new (double Total, int[] Assign, int[] Spreads)[budget + 1];
+            for (int r = 0; r <= budget; r++)
+                joint[r] = JointOptimize(r);
+
+            // Fewer remaps is always available at a higher budget: carry the best
+            // solution forward, so a larger budget never yields a slower plan.
+            for (int r = 1; r <= budget; r++)
+            {
+                if (joint[r].Total <= joint[r - 1].Total) continue;
+                var prev = joint[r - 1];
+                var padded = new int[r + 1];
+                Array.Copy(prev.Spreads, padded, prev.Spreads.Length);
+                for (int p = prev.Spreads.Length; p <= r; p++) padded[p] = -1;
+                joint[r] = (prev.Total, prev.Assign, padded);
+            }
+
+            double jointBest = double.MaxValue;
+            for (int r = 0; r <= budget; r++)
+                jointBest = Math.Min(jointBest, joint[r].Total);
+
+            // Fewest remaps within EPSILON of the joint optimum: a remap locks for a
             // year, so saving minutes is not worth one.
-            double bestHours = dp[budget, G];
             double epsilonHours = Math.Max(1.0, currentDuration.TotalHours * 0.0025);
             int chosenR = budget;
             for (int r = 0; r <= budget; r++)
             {
-                if (dp[r, G] <= bestHours + epsilonHours)
+                if (joint[r].Total <= jointBest + epsilonHours)
                 {
                     chosenR = r;
                     break;
                 }
             }
 
-            // Reconstruct the chosen cuts (ascending group indices where remaps land).
-            var cuts = new List<int>();
+            int R = chosenR;
+            int[] assign = joint[R].Assign;
+            int[] spreadIdx = joint[R].Spreads;
+
+            var phaseEntries = new List<PlanEntry>[R + 1];
+            for (int p = 0; p <= R; p++) phaseEntries[p] = new List<PlanEntry>();
+            for (int e = 0; e < N; e++) phaseEntries[assign[e]].Add(entries[e]);
+
+            var newOrder = new List<PlanEntry>(N);
+            for (int p = 0; p <= R; p++) newOrder.AddRange(phaseEntries[p]);
+
+            // Safety net: never propose an order where a provider lands after its dependent.
+            bool orderValid = true;
+            foreach (var (j, i) in edges)
+                if (assign[j] > assign[i]) { orderValid = false; break; }
+
+            int reorderedCount = 0;
+            if (orderValid)
             {
-                int r = chosenR, j = G;
-                while (r > 0)
-                {
-                    int i = from[r, j];
-                    if (i < 0) { r--; continue; }   // inherited: this level added no split
-                    cuts.Add(i);
-                    j = i;
-                    r--;
-                }
-                cuts.Reverse();
+                var newIndex = new Dictionary<PlanEntry, int>(N);
+                for (int e = 0; e < N; e++) newIndex[newOrder[e]] = e;
+                for (int e = 0; e < N; e++)
+                    if (newIndex[entries[e]] != e) reorderedCount++;
             }
 
-            // Canonical re-train of the CHOSEN configuration: the DP priced segments
+            // Canonical re-train of the CHOSEN configuration: the DP priced phases
             // through the canonical rate function, but the numbers the user sees come
             // from the same scratchpad training the plan editor uses — one source of
-            // arithmetic truth, and a live cross-check on the aggregation.
+            // arithmetic truth, and a live cross-check.
             var result = new List<ProposedRemap>();
             var cumulative = new CharacterScratchpad(baseScratchpad);
-            int prefixEntryEnd = cuts.Count > 0 ? groups[cuts[0]].Start : entries.Count;
-            for (int e = 0; e < prefixEntryEnd; e++)
-                cumulative.Train(entries[e]);
+            foreach (var entry in phaseEntries[0])
+                cumulative.Train(entry);
             TimeSpan prefixDuration = cumulative.TrainingTime;
             TimeSpan trainedSoFar = prefixDuration;
 
@@ -362,14 +666,12 @@ namespace EveLens.Common.Services
                 return $"{dominant.Item1} / {dominant.Item2}";
             }
 
-            for (int c = 0; c < cuts.Count; c++)
+            for (int p = 1; p <= R; p++)
             {
-                int startEntry = groups[cuts[c]].Start;
-                int endEntry = c + 1 < cuts.Count ? groups[cuts[c + 1]].Start : entries.Count;
-                var seg = entries.GetRange(startEntry, endEntry - startEntry);
-                long[] spread = spreads[bestSpread[cuts[c],
-                    c + 1 < cuts.Count ? cuts[c + 1] : G]];
+                var seg = phaseEntries[p];
+                if (seg.Count == 0) continue;
 
+                long[] spread = spreads[spreadIdx[p]];
                 cumulative.Intelligence.Base = spread[0];
                 cumulative.Perception.Base = spread[1];
                 cumulative.Charisma.Base = spread[2];
@@ -381,6 +683,16 @@ namespace EveLens.Common.Services
                 TimeSpan segmentDuration = cumulative.TrainingTime - trainedSoFar;
                 trainedSoFar = cumulative.TrainingTime;
 
+                string startsAfter = string.Empty;
+                for (int q = p - 1; q >= 0; q--)
+                {
+                    if (phaseEntries[q].Count > 0)
+                    {
+                        startsAfter = phaseEntries[q][^1].Skill.Name;
+                        break;
+                    }
+                }
+
                 var first = seg[0];
                 result.Add(new ProposedRemap
                 {
@@ -389,8 +701,7 @@ namespace EveLens.Common.Services
                     SegmentDuration = segmentDuration,
                     SegmentLabel = $"{seg.Count} skills, {PairLabelOf(seg)}",
                     SkillCount = seg.Count,
-                    StartsAfter = startEntry > 0
-                        ? entries[startEntry - 1].Skill.Name : string.Empty,
+                    StartsAfter = startsAfter,
                     PairLabel = PairLabelOf(seg),
                     SkillNames = seg.Select(en => $"{en.Skill.Name} {en.Level}").ToList(),
                     Attributes = new Dictionary<EveAttribute, long>
@@ -404,21 +715,23 @@ namespace EveLens.Common.Services
                 });
             }
 
-            // If the canonical re-train somehow lands slower than current (it should
-            // not — r = 0 is always a DP option), fall back to "no remaps" honestly
-            // rather than presenting a plan that loses time.
-            if (trainedSoFar > currentDuration)
+            // Never present a plan that cannot train, or that lands slower than the
+            // no-remap floor (doing nothing at all): fall back to "no remaps, no reorder".
+            if (!orderValid || trainedSoFar > cleanDuration)
             {
                 result.Clear();
                 trainedSoFar = currentDuration;
                 prefixDuration = currentDuration;
-                prefixEntryEnd = entries.Count;
+                for (int p = 0; p <= R; p++) phaseEntries[p].Clear();
+                phaseEntries[0].AddRange(entries);
+                reorderedCount = 0;
             }
 
             long liveBaseTotal = baseScratchpad.Intelligence.Base +
                 baseScratchpad.Perception.Base + baseScratchpad.Charisma.Base +
                 baseScratchpad.Willpower.Base + baseScratchpad.Memory.Base;
-            var prefixEntries = entries.GetRange(0, prefixEntryEnd);
+            var prefixEntries = phaseEntries[0];
+            bool doReorder = orderValid && result.Count > 0 && reorderedCount > 0;
             var proposal = new RemapProposal
             {
                 CurrentDuration = currentDuration,
@@ -427,13 +740,15 @@ namespace EveLens.Common.Services
                 OptimizedDuration = trainedSoFar,
                 CurrentLikelyBoosted = liveBaseTotal > 99,
                 PrefixDuration = prefixDuration,
-                PrefixSkillCount = prefixEntryEnd,
+                PrefixSkillCount = prefixEntries.Count,
                 PrefixPairLabel = prefixEntries.Count > 0
                     ? PairLabelOf(prefixEntries) : string.Empty,
                 PrefixFirstSkill = prefixEntries.Count > 0
                     ? $"{prefixEntries[0].Skill.Name} {prefixEntries[0].Level}" : string.Empty,
                 PrefixLastSkill = prefixEntries.Count > 0
                     ? $"{prefixEntries[^1].Skill.Name} {prefixEntries[^1].Level}" : string.Empty,
+                OptimizedOrder = doReorder ? newOrder : null,
+                ReorderedCount = doReorder ? reorderedCount : 0,
             };
             proposal.Remaps.AddRange(result);
             return proposal;
@@ -530,14 +845,42 @@ namespace EveLens.Common.Services
         }
 
         /// <summary>
-        /// Applies a proposal to the plan ATOMICALLY: clears all existing remap points, then
-        /// sets the proposed ones (skipping the first segment — that is the "remap now"
-        /// starting state, not a mid-plan point). Single mutation pass; callers refresh once.
+        /// Applies a proposal: reorders the plan when it carries an optimized order,
+        /// clears existing remap points and attaches the proposed ones. Resets the plan's
+        /// saved sort so the optimized order is not re-sorted away. The caller refreshes
+        /// the view afterwards.
         /// </summary>
         public static void Apply(BasePlan plan, RemapProposal proposal)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (proposal == null) throw new ArgumentNullException(nameof(proposal));
+
+            if (plan is Plan p && proposal.OptimizedOrder is { Count: > 0 } optimized)
+            {
+                // Optimizer order comes from the display plan, whose entries are clones,
+                // so reference equality never matches. Map by (skill, level) and emit each
+                // key once; duplicate keys would stack on every apply.
+                var realByKey = new Dictionary<(int Skill, long Level), PlanEntry>();
+                foreach (PlanEntry entry in p)
+                    realByKey.TryAdd((entry.Skill.ArrayIndex, entry.Level), entry);
+
+                var reordered = new List<PlanEntry>();
+                var placed = new HashSet<(int Skill, long Level)>();
+                foreach (PlanEntry entry in optimized)
+                {
+                    var key = (entry.Skill.ArrayIndex, entry.Level);
+                    if (placed.Add(key) && realByKey.TryGetValue(key, out var real))
+                        reordered.Add(real);
+                }
+                foreach (PlanEntry entry in p)
+                    if (placed.Add((entry.Skill.ArrayIndex, entry.Level)))
+                        reordered.Add(entry);
+
+                p.SortingPreferences.Criteria = PlanEntrySort.None;
+                p.SortingPreferences.Order = ThreeStateSortOrder.None;
+                p.SortingPreferences.GroupByPriority = false;
+                p.RebuildPlanFrom(reordered, preserveOldEntries: true);
+            }
 
             foreach (var entry in plan)
                 entry.Remapping = null!;
