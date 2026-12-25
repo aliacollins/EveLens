@@ -228,6 +228,10 @@ Settings.ClockSync = 시계 동기화
 Settings.ClockSyncDesc = 시작 시 시스템 시계가 동기화되어 있는지 확인합니다.
 Settings.MarketPriceProvider = 거래소 가격 제공자
 Settings.MarketPriceProviderDesc = 거래소 가격 조회를 위한 출처입니다.
+Settings.PlannedLearnedSkills = 학습한 스킬 계획
+Settings.PlannedLearnedSkillsDesc = 캐릭터가 이미 학습한 스킬 레벨에 대한 계획 항목의 처리 방법입니다.
+Settings.PlannedLearnedSkillsKeep = 유지
+Settings.PlannedLearnedSkillsRemove = 제거
 
 # Settings — Network section
 Settings.NetworkDesc = 프록시 및 SSO 자격 증명을 구성합니다.

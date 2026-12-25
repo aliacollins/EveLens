@@ -111,39 +111,6 @@ namespace EveLens.Common.Models
         /// </summary>
         public BaseCharacter Character { get; }
 
-        /// <summary>
-        /// Does the plan contain obsolete entries.
-        /// </summary>
-        public bool ContainsObsoleteEntries
-        {
-            get
-            {
-                using (SuspendingEvents())
-                {
-                    if (Items.Any(pe => Character.GetSkillLevel(pe.Skill) >= pe.Level))
-                        return true;
-                }
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// List of Obsolete Entires.
-        /// </summary>
-        public IEnumerable<PlanEntry> ObsoleteEntries
-        {
-            get
-            {
-                using (SuspendingEvents())
-                {
-                    foreach (PlanEntry pe in Items.Where(pe => Character.GetSkillLevel(pe.Skill) >= pe.Level))
-                    {
-                        yield return pe;
-                    }
-                }
-            }
-        }
-
         #endregion
 
 
@@ -820,8 +787,9 @@ namespace EveLens.Common.Models
         /// <summary>
         /// Removes completed skills
         /// </summary>
-        public void CleanObsoleteEntries(ObsoleteRemovalPolicy policy)
+        public void CleanObsoleteEntries()
         {
+            bool removedAny = false;
             using (SuspendingEvents())
             {
                 for (int i = 0; i < Items.Count; i++)
@@ -830,16 +798,15 @@ namespace EveLens.Common.Models
                     if (Character.GetSkillLevel(pe.Skill) < pe.Level)
                         continue;
 
-                    // Confirmed by API?
-                    if (policy == ObsoleteRemovalPolicy.ConfirmedOnly &&
-                        pe.CharacterSkill.LastConfirmedLvl < pe.Level)
-                        continue;
-
                     Items.RemoveAt(i);
                     m_lookup[pe.Skill.ArrayIndex * 5 + pe.Level - 1] = null;
+                    removedAny = true;
 
                     i--;
                 }
+
+                if (removedAny)
+                    OnChanged(PlanChange.Notification);
             }
         }
 

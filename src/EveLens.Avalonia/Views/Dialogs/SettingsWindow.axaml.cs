@@ -153,6 +153,8 @@ namespace EveLens.Avalonia.Views.Dialogs
             ClockSyncDesc.Text = Loc.Get("Settings.ClockSyncDesc");
             MarketPriceLabel.Text = Loc.Get("Settings.MarketPriceProvider");
             MarketPriceDesc.Text = Loc.Get("Settings.MarketPriceProviderDesc");
+            PlannedLearnedSkillsLabel.Text = Loc.Get("Settings.PlannedLearnedSkills");
+            PlannedLearnedSkillsDesc.Text = Loc.Get("Settings.PlannedLearnedSkillsDesc");
 
             // Network section
             NetworkTitle.Text = Loc.Get("Settings.Network");
@@ -266,6 +268,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                 _settings.Updates.AutoInstallUpdates == AutoInstallUpdates.Automatic;
             CheckTimeToggle.IsChecked = _settings.Updates.CheckTimeOnStartup;
             PopulateMarketPriceProviders();
+            PopulatePlannedLearnedSkills();
 
             // --- Network ---
             LoadNetworkSettings();
@@ -456,6 +459,15 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             int idx = providers.IndexOf(_settings.MarketPricer.ProviderName);
             MarketPriceProviderCombo.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+
+        private void PopulatePlannedLearnedSkills()
+        {
+            PlannedLearnedSkillsCombo.Items.Clear();
+            PlannedLearnedSkillsCombo.Items.Add(new ComboBoxItem { Content = Loc.Get("Settings.PlannedLearnedSkillsKeep") });
+            PlannedLearnedSkillsCombo.Items.Add(new ComboBoxItem { Content = Loc.Get("Settings.PlannedLearnedSkillsRemove") });
+            PlannedLearnedSkillsCombo.SelectedIndex =
+                _settings.UI.PlanWindow.PlannedLearnedSkills == PlannedLearnedSkills.Remove ? 1 : 0;
         }
 
         private void LoadNetworkSettings()
@@ -1144,6 +1156,11 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             if (MarketPriceProviderCombo.SelectedItem is string provName)
                 _settings.MarketPricer.ProviderName = provName;
+
+            _settings.UI.PlanWindow.PlannedLearnedSkills =
+                PlannedLearnedSkillsCombo.SelectedIndex == 1
+                    ? PlannedLearnedSkills.Remove
+                    : PlannedLearnedSkills.Keep;
 
             // Network
             _settings.Proxy.Enabled = UseProxyToggle.IsChecked == true;

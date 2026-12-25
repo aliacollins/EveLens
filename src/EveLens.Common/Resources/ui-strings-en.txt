@@ -228,6 +228,10 @@ Settings.ClockSync = Clock Sync
 Settings.ClockSyncDesc = Verify system clock is synchronized on startup.
 Settings.MarketPriceProvider = Market Price Provider
 Settings.MarketPriceProviderDesc = Source for market price lookups.
+Settings.PlannedLearnedSkills = Planned Learned Skills
+Settings.PlannedLearnedSkillsDesc = What happens to plan entries for skill levels the character has already learned.
+Settings.PlannedLearnedSkillsKeep = Keep
+Settings.PlannedLearnedSkillsRemove = Remove
 
 # Settings — Network section
 Settings.NetworkDesc = Configure proxy and SSO credentials.

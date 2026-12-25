@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The plan editor shows how many SP the selected skill needs to reach its target level. Thanks to Nivalux (#183).
+- New "Planned Learned Skills" option in Settings > Data: choose whether a skills sync removes plan entries for skill levels the character already learned (Remove, the default) or keeps them in the plan (Keep).
+
+### Changed
+
+- Skill sync now removes plan entries for skill levels the character has already learned, so plans only ever show what is left to train. Open plan editors and the plan dashboard refresh automatically. The old AlwaysAsk/RemoveConfirmed/RemoveAll behaviour setting is gone; its intent lives on in the new option.
 
 ### Security
 

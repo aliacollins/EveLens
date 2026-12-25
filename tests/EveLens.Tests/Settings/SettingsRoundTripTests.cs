@@ -9,6 +9,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml.Serialization;
+using EveLens.Common.Enumerations.UISettings;
 using EveLens.Common.Helpers;
 using EveLens.Common.Serialization.Settings;
 using EveLens.Common.SettingsObjects;
@@ -183,6 +184,49 @@ namespace EveLens.Tests.Settings
             result!.Version.Should().Be(1);
             result.ForkId.Should().Be("aliacollins");
             result.ForkVersion.Should().Be("5.2.0");
+        }
+
+        [Fact]
+        public void JsonConfig_RoundTrip_PreservesPlannedLearnedSkills()
+        {
+            var original = new JsonConfig
+            {
+                Version = 1,
+                UI = new UISettings()
+            };
+            original.UI!.PlanWindow.PlannedLearnedSkills = PlannedLearnedSkills.Keep;
+
+            string json = JsonSerializer.Serialize(original, JsonWriteOptions);
+            var result = JsonSerializer.Deserialize<JsonConfig>(json, JsonReadOptions);
+
+            result.Should().NotBeNull();
+            result!.UI!.PlanWindow.PlannedLearnedSkills.Should().Be(PlannedLearnedSkills.Keep);
+        }
+
+        [Fact]
+        public void JsonConfig_MissingPlannedLearnedSkills_DefaultsToRemove()
+        {
+            const string json = """
+                { "version": 1, "ui": { "planWindow": { "highlightPlannedSkills": true } } }
+                """;
+            var result = JsonSerializer.Deserialize<JsonConfig>(json, JsonReadOptions);
+
+            result.Should().NotBeNull();
+            result!.UI!.PlanWindow.PlannedLearnedSkills.Should().Be(PlannedLearnedSkills.Remove,
+                "a config saved before the option existed must fall back to Remove");
+        }
+
+        [Fact]
+        public void JsonConfig_ObsoleteEntryRemovalBehaviour_IsIgnored()
+        {
+            const string json = """
+                { "version": 1, "ui": { "planWindow": { "obsoleteEntryRemovalBehaviour": "RemoveConfirmed" } } }
+                """;
+            var result = JsonSerializer.Deserialize<JsonConfig>(json, JsonReadOptions);
+
+            result.Should().NotBeNull();
+            result!.UI!.PlanWindow.PlannedLearnedSkills.Should().Be(PlannedLearnedSkills.Remove,
+                "the retired setting must not break loading or override the new default");
         }
 
         [Fact]

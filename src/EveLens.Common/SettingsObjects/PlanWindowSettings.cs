@@ -32,7 +32,7 @@ namespace EveLens.Common.SettingsObjects
             OnlyShowSelectionSummaryOnMultiSelect = true;
 
             PrioritiesMsgBox = new CustomMsgBoxSettings();
-            ObsoleteEntryRemovalBehaviour = ObsoleteEntryRemovalBehaviour.RemoveConfirmed;
+            PlannedLearnedSkills = PlannedLearnedSkills.Remove;
 
             m_columns = new Collection<PlanColumnSettings>();
         }
@@ -113,11 +113,12 @@ namespace EveLens.Common.SettingsObjects
         public CustomMsgBoxSettings PrioritiesMsgBox { get; set; }
 
         /// <summary>
-        /// Gets or sets the obsolete entry removal behaviour.
+        /// Gets or sets what happens to plan entries for skill levels the character has
+        /// already learned when a skills sync completes.
         /// </summary>
-        /// <value>The obsolete entry removal behaviour.</value>
-        [XmlElement("obsoleteEntryRemovalBehaviour")]
-        public ObsoleteEntryRemovalBehaviour ObsoleteEntryRemovalBehaviour { get; set; }
+        /// <value>The planned learned skills behaviour.</value>
+        [XmlElement("plannedLearnedSkills")]
+        public PlannedLearnedSkills PlannedLearnedSkills { get; set; }
 
         /// <summary>
         /// Gets or sets the columns.

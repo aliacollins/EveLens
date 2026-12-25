@@ -104,14 +104,6 @@ namespace EveLens.Tests.ViewModels
         }
 
         [Fact]
-        public void ContainsObsoleteEntries_FalseWhenNoPlan()
-        {
-            var vm = new PlanEditorViewModel(CreateAggregator());
-            vm.ContainsObsoleteEntries.Should().BeFalse();
-            vm.Dispose();
-        }
-
-        [Fact]
         public void ContainsInvalidEntries_FalseWhenNoPlan()
         {
             var vm = new PlanEditorViewModel(CreateAggregator());
