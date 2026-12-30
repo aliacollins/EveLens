@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The plan editor shows how many SP the selected skill needs to reach its target level. Thanks to Nivalux (#183).
+- Wallet transactions show the newest first, and EveLens remembers the column and direction you sort them by, including after a restart (#181).
 
 ### Security
 

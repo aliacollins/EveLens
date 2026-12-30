@@ -54,6 +54,8 @@ namespace EveLens.Common.ViewModels
         private int _totalItemCount;
         private DateTime _lastViewedTimestamp = DateTime.MinValue;
         private int _newItemCount;
+        private ListSortStore? _sortStore;
+        private string _sortKey = string.Empty;
 
         /// <summary>
         /// Creates a new list ViewModel with explicit dependencies (testing).
@@ -107,7 +109,10 @@ namespace EveLens.Common.ViewModels
             set
             {
                 if (SetProperty(ref _sortColumn, value))
+                {
                     Refresh();
+                    SaveSort();
+                }
             }
         }
 
@@ -120,7 +125,10 @@ namespace EveLens.Common.ViewModels
             set
             {
                 if (SetProperty(ref _sortAscending, value))
+                {
                     Refresh();
+                    SaveSort();
+                }
             }
         }
 
@@ -260,6 +268,37 @@ namespace EveLens.Common.ViewModels
             var ts = GetItemTimestamp(item);
             return ts > _lastViewedTimestamp;
         }
+
+        #endregion
+
+        #region Remembered Sort
+
+        /// <summary>
+        /// Sets the list's default sort and, when a store is given, restores the sort the user
+        /// last chose and remembers later changes. Call from the subclass constructor.
+        /// </summary>
+        /// <param name="listKey">Key of this list in the settings. Never change it once released.</param>
+        /// <param name="defaultColumn">The column to sort by when nothing is remembered.</param>
+        /// <param name="defaultAscending">The direction to use when nothing is remembered.</param>
+        /// <param name="store">Where the sort is remembered, or null to not remember it.</param>
+        protected void InitializeSort(string listKey, TColumn defaultColumn, bool defaultAscending, ListSortStore? store)
+        {
+            _sortKey = listKey;
+            _sortStore = store;
+
+            if (store != null && store.TryLoad(listKey, out TColumn column, out bool ascending))
+            {
+                _sortColumn = column;
+                _sortAscending = ascending;
+            }
+            else
+            {
+                _sortColumn = defaultColumn;
+                _sortAscending = defaultAscending;
+            }
+        }
+
+        private void SaveSort() => _sortStore?.Save(_sortKey, _sortColumn, _sortAscending);
 
         #endregion
 

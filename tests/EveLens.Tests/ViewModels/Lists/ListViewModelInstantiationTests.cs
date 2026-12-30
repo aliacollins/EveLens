@@ -213,7 +213,8 @@ namespace EveLens.Tests.ViewModels.Lists
             new ContractsListViewModel(agg).SortAscending.Should().BeTrue();
             new IndustryJobsListViewModel(agg).SortAscending.Should().BeTrue();
             new WalletJournalListViewModel(agg).SortAscending.Should().BeTrue();
-            new WalletTransactionsListViewModel(agg).SortAscending.Should().BeTrue();
+            // Transactions defaults to descending (newest first, #181)
+            new WalletTransactionsListViewModel(agg).SortAscending.Should().BeFalse();
             new MailMessagesListViewModel(agg).SortAscending.Should().BeTrue();
             // Notifications defaults to descending (newest first)
             new NotificationsListViewModel(agg).SortAscending.Should().BeFalse();

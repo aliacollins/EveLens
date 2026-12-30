@@ -374,6 +374,14 @@ namespace EveLens.Common.SettingsObjects
         public Dictionary<string, List<string>> CollapseStates { get; set; } = new();
 
         /// <summary>
+        /// The sort the user last chose per list, for all characters.
+        /// Key: list name (e.g. "WalletTransactions"). Access through ListSortStore.
+        /// JSON-only (not XML-serializable).
+        /// </summary>
+        [XmlIgnore]
+        public Dictionary<string, ListSortSettings> ListSorts { get; set; } = new();
+
+        /// <summary>
         /// Gets or sets whether the employment history shows in list view (true) or timeline (false).
         /// </summary>
         [XmlIgnore]

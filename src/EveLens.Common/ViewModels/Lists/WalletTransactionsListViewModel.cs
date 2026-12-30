@@ -20,11 +20,22 @@ namespace EveLens.Common.ViewModels.Lists
     /// </summary>
     public sealed class WalletTransactionsListViewModel : ListViewModel<WalletTransaction, WalletTransactionColumn, WalletTransactionGrouping>
     {
+        private const string SortKey = "WalletTransactions";
+
         private decimal _netCredit;
 
         public WalletTransactionsListViewModel(IEventAggregator eventAggregator, IDispatcher? dispatcher = null)
+            : this(eventAggregator, dispatcher, sortStore: null)
+        {
+        }
+
+        /// <param name="sortStore">Where the sort is remembered, or null to not remember it.</param>
+        public WalletTransactionsListViewModel(IEventAggregator eventAggregator, IDispatcher? dispatcher,
+            ListSortStore? sortStore)
             : base(eventAggregator, dispatcher)
         {
+            // Newest first until the user picks another sort
+            InitializeSort(SortKey, WalletTransactionColumn.Date, defaultAscending: false, sortStore);
             SubscribeForCharacter<CharacterWalletTransactionsUpdatedEvent>(e => Refresh());
             Subscribe<SettingsChangedEvent>(e => Refresh());
             Subscribe<ConquerableStationListUpdatedEvent>(e => Refresh());
@@ -33,6 +44,7 @@ namespace EveLens.Common.ViewModels.Lists
 
         public WalletTransactionsListViewModel() : base()
         {
+            InitializeSort(SortKey, WalletTransactionColumn.Date, defaultAscending: false, ListSortStore.CreateDefault());
             SubscribeForCharacter<CharacterWalletTransactionsUpdatedEvent>(e => Refresh());
             Subscribe<SettingsChangedEvent>(e => Refresh());
             Subscribe<ConquerableStationListUpdatedEvent>(e => Refresh());
