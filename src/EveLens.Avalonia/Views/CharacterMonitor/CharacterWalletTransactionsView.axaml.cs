@@ -14,8 +14,10 @@ using EveLens.Common.Enumerations.UISettings;
 using EveLens.Common.Events;
 using EveLens.Common.Models;
 using EveLens.Common.Services;
+using EveLens.Common.SettingsObjects;
 using EveLens.Common.ViewModels;
 using EveLens.Common.ViewModels.Lists;
+using EveLens.Avalonia.Controls;
 
 namespace EveLens.Avalonia.Views.CharacterMonitor
 {
@@ -149,7 +151,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 if (grid != null)
                 {
                     grid.IsVisible = true;
-                    grid.ItemsSource = items;
+                    var sortColumn = grid.Columns.FirstOrDefault(c => Equals(c.Tag, _viewModel.SortColumn));
+                    grid.ItemsSource = PresortedView.Create(items, sortColumn, _viewModel.SortAscending);
                 }
                 if (emptyState != null) emptyState.IsVisible = false;
             }
@@ -166,6 +169,22 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 var sign = net >= 0 ? "+" : "";
                 statusText.Text = $"Transactions: {_viewModel.TotalItemCount} | Net: {sign}{net:N2} ISK";
             }
+        }
+
+        private void OnGridSorting(object? sender, DataGridColumnEventArgs e)
+        {
+            // The ViewModel sorts; the grid must not sort on top of it
+            e.Handled = true;
+            if (_viewModel == null || e.Column.Tag is not WalletTransactionColumn column) return;
+
+            var grid = this.FindControl<DataGrid>("ItemsGrid");
+            var selected = grid?.SelectedItem;
+
+            _viewModel.ToggleSort(column);
+            UpdateGrid();
+
+            if (grid != null)
+                grid.SelectedItem = selected;
         }
 
         private void OnFilterTextChanged(object? sender, TextChangedEventArgs e)

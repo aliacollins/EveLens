@@ -4,6 +4,7 @@
              xmlns:converters="clr-namespace:EveLens.Avalonia.Converters"
              xmlns:loc="clr-namespace:EveLens.Avalonia.Markup"
              xmlns:models="using:EveLens.Common.Models"
+             xmlns:settings="using:EveLens.Common.SettingsObjects"
              x:Class="EveLens.Avalonia.Views.CharacterMonitor.CharacterWalletTransactionsView">
 
     <UserControl.Resources>
@@ -97,6 +98,7 @@
                       CanUserReorderColumns="True"
                       CanUserResizeColumns="True"
                       CanUserSortColumns="True"
+                      Sorting="OnGridSorting"
                       GridLinesVisibility="Horizontal"
                       BorderThickness="0"
                       Background="{StaticResource EveBackgroundDarkBrush}"
@@ -111,7 +113,7 @@
                     </ContextMenu>
                 </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="{loc:T Column.Date}" Binding="{Binding Date, StringFormat=\{0:yyyy-MM-dd HH:mm\}}" Width="140" />
+                    <DataGridTextColumn Header="{loc:T Column.Date}" Tag="{x:Static settings:WalletTransactionColumn.Date}" SortMemberPath="Date" Binding="{Binding Date, StringFormat=\{0:yyyy-MM-dd HH:mm\}}" Width="140" />
                     <DataGridTemplateColumn Header="{loc:T Column.Type}" Width="80">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="models:WalletTransaction">
@@ -121,10 +123,10 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="{loc:T Column.Item}" Binding="{Binding ItemName}" Width="200" />
-                    <DataGridTextColumn Header="{loc:T Column.Quantity}" Binding="{Binding Quantity}" Width="80" />
-                    <DataGridTextColumn Header="{loc:T Column.Price}" Binding="{Binding Price, StringFormat=\{0:N2\} ISK}" Width="120" />
-                    <DataGridTemplateColumn Header="{loc:T Column.Credit}" Width="130">
+                    <DataGridTextColumn Header="{loc:T Column.Item}" Tag="{x:Static settings:WalletTransactionColumn.ItemName}" SortMemberPath="ItemName" Binding="{Binding ItemName}" Width="200" />
+                    <DataGridTextColumn Header="{loc:T Column.Quantity}" Tag="{x:Static settings:WalletTransactionColumn.Quantity}" SortMemberPath="Quantity" Binding="{Binding Quantity}" Width="80" />
+                    <DataGridTextColumn Header="{loc:T Column.Price}" Tag="{x:Static settings:WalletTransactionColumn.Price}" SortMemberPath="Price" Binding="{Binding Price, StringFormat=\{0:N2\} ISK}" Width="120" />
+                    <DataGridTemplateColumn Header="{loc:T Column.Credit}" Tag="{x:Static settings:WalletTransactionColumn.Credit}" SortMemberPath="Credit" Width="130">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate x:DataType="models:WalletTransaction">
                                 <TextBlock Text="{Binding Credit, StringFormat=\{0:N2\} ISK}"
@@ -133,8 +135,8 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="{loc:T Column.Client}" Binding="{Binding ClientName}" Width="130" />
-                    <DataGridTextColumn Header="{loc:T Column.Station}" Binding="{Binding Station.Name}" Width="200" />
+                    <DataGridTextColumn Header="{loc:T Column.Client}" Tag="{x:Static settings:WalletTransactionColumn.Client}" SortMemberPath="ClientName" Binding="{Binding ClientName}" Width="130" />
+                    <DataGridTextColumn Header="{loc:T Column.Station}" Tag="{x:Static settings:WalletTransactionColumn.Station}" SortMemberPath="Station.Name" Binding="{Binding Station.Name}" Width="200" />
                 </DataGrid.Columns>
                 </DataGrid>
             </Grid>
